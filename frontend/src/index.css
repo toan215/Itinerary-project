@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+/* Animations for chat messages */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bounce {
+
+  0%,
+  80%,
+  100% {
+    transform: translateY(0);
+  }
+
+  40% {
+    transform: translateY(-10px);
+  }
+}
+
+@keyframes pulse {
+
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
+  }
+}
+
+/* Ant Design Splitter styling */
+.ant-splitter-bar {
+  background-color: #e9ecef !important;
+  transition: background-color 0.2s ease;
+}
+
+.ant-splitter-bar:hover {
+  background-color: #4dabf7 !important;
+}
+
+.ant-splitter-bar-dragger {
+  background-color: transparent !important;
+}
+
+.ant-splitter {
+  background-color: transparent !important;
+}
