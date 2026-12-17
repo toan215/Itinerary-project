@@ -10,12 +10,48 @@ import os
 from uuid import uuid4
 from app.core.config import settings
 
-# Google OAuth verification URL
+# Google OAuth verification URLs
+GOOGLE_TOKEN_INFO_URL = "https://oauth2.googleapis.com/tokeninfo"
 GOOGLE_VERIFY_URL = "https://www.googleapis.com/oauth2/v3/userinfo"
 
 # JWT settings
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRATION_HOURS = 24
+
+
+def _http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=10.0)
+
+
+async def verify_google_token(access_token: str) -> dict:
+    """
+    Return the Google user behind an access token that was issued to this app.
+
+    Without the audience check, a token another website got from the same person
+    would log that website in here as them.
+    """
+    async with _http_client() as client:
+        try:
+            info = await client.get(GOOGLE_TOKEN_INFO_URL, params={"access_token": access_token})
+            if info.status_code != 200 or info.json().get("aud") != settings.google_client_id:
+                raise HTTPException(status_code=401, detail="Invalid access token")
+
+            response = await client.get(
+                GOOGLE_VERIFY_URL,
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+        except httpx.RequestError:
+            raise HTTPException(status_code=502, detail="Could not reach Google") from None
+
+    if response.status_code != 200:
+        raise HTTPException(status_code=401, detail="Invalid access token")
+
+    user = response.json()
+    if not user.get("email"):
+        raise HTTPException(status_code=400, detail="Email not provided by Google")
+    if str(user.get("email_verified")).lower() != "true":
+        raise HTTPException(status_code=401, detail="Google email is not verified")
+    return user
 
 
 async def login_control(access_token: str, db: AsyncSession) -> dict:
@@ -40,44 +76,13 @@ async def login_control(access_token: str, db: AsyncSession) -> dict:
     Raises:
         HTTPException: If token is invalid or verification fails
     """
-    # Verify token with Google
-    async with httpx.AsyncClient() as client:
-        try:
-            # Get user info using access token
-            response = await client.get(
-                GOOGLE_VERIFY_URL,
-                headers={"Authorization": f"Bearer {access_token}"}
-            )
-            
-            if response.status_code != 200:
-                raise HTTPException(
-                    status_code=401,
-                    detail="Invalid access token"
-                )
-            
-            google_user_info = response.json()
-            
-            # Verify the token was issued for our client
-            # Note: For access tokens from Token Client, we trust Google's validation
-            # The token is already validated by Google if we get a 200 response
-            
-        except httpx.RequestError as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Failed to verify token with Google: {str(e)}"
-            )
-    
+    google_user_info = await verify_google_token(access_token)
+
     # Extract user info from Google response
     email = google_user_info.get("email")
     full_name = google_user_info.get("name", "")
     avatar_url = google_user_info.get("picture")
-    
-    if not email:
-        raise HTTPException(
-            status_code=400,
-            detail="Email not provided by Google"
-        )
-    
+
     # Check if user exists by email in profiles table
     result = await db.execute(
         text("""
@@ -183,7 +188,7 @@ async def logout_control(user_id: str, db: AsyncSession) -> dict:
     """
     Logout user.
     
-    For now, this is a simple logout that just confirms the action.
+    Tokens are not stored on the server, so the client simply discards its token.
     In a production system, you might want to:
     - Blacklist the JWT token
     - Clear server-side sessions
@@ -196,16 +201,4 @@ async def logout_control(user_id: str, db: AsyncSession) -> dict:
     Returns:
         dict: Logout confirmation message
     """
-    # Optional: Log logout event
-    await db.execute(
-        text("""
-            INSERT INTO auth.audit_log (user_id, action, timestamp)
-            VALUES (:user_id, 'logout', NOW())
-        """),
-        {"user_id": user_id}
-    )
-    
-    # Note: The above will fail if audit_log table doesn't exist
-    # Comment it out if not needed or create the table
-    
     return {"message": "Logout successful"}

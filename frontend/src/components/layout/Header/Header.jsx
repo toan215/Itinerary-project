@@ -126,7 +126,7 @@ const Header = () => {
                 </Avatar>
               </Menu.Target>
 
-              <Menu.Dropdown>
+              <Menu.Dropdown style={{ zIndex: 10000 }}>
                 <Menu.Label>{currentUser?.name || "User"}</Menu.Label>
 
                 <Menu.Divider />

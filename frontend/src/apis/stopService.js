@@ -5,19 +5,16 @@
 
 import apiHelper from "../utils/apiHelper";
 import { apiUrls } from "../utils/constants";
-import { getCurrentUserId } from "../utils/authHelpers";
 
 /**
  * Fetch all stops for a specific itinerary
  * @param {string} itineraryId - Itinerary ID
- * @param {string} userId - User ID
  * @returns {Promise<Array>} List of stops
  */
-export const fetchItineraryStopsAPI = async (itineraryId, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const fetchItineraryStopsAPI = async (itineraryId) => {
   // Stops are included when fetching itinerary
   const response = await apiHelper.get(
-    `${apiUrls.itinerary.get(itineraryId)}?user_id=${actualUserId}`
+    `${apiUrls.itinerary.get(itineraryId)}`
   );
   return response?.itinerary?.stops || [];
 };
@@ -26,11 +23,9 @@ export const fetchItineraryStopsAPI = async (itineraryId, userId) => {
  * Add a stop to an itinerary
  * @param {string} itineraryId - Itinerary ID
  * @param {Object} stopData - Stop data
- * @param {string} userId - User ID
  * @returns {Promise<Object>} Created stop
  */
-export const addStopAPI = async (itineraryId, stopData, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const addStopAPI = async (itineraryId, stopData) => {
   const {
     place_id,
     day_index = 1,
@@ -59,7 +54,7 @@ export const addStopAPI = async (itineraryId, stopData, userId) => {
   });
 
   const response = await apiHelper.post(
-    `${apiUrls.itinerary.addStop(itineraryId)}?user_id=${actualUserId}`,
+    `${apiUrls.itinerary.addStop(itineraryId)}`,
     requestBody
   );
 
@@ -71,16 +66,14 @@ export const addStopAPI = async (itineraryId, stopData, userId) => {
  * @param {string} itineraryId - Itinerary ID
  * @param {string} stopId - Stop ID
  * @param {Object} updates - Fields to update
- * @param {string} userId - User ID
  * @returns {Promise<Object>} Update result
  */
-export const updateStopAPI = async (itineraryId, stopId, updates, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const updateStopAPI = async (itineraryId, stopId, updates) => {
   const response = await apiHelper.put(
     `${apiUrls.itinerary.updateStop(
       itineraryId,
       stopId
-    )}?user_id=${actualUserId}`,
+    )}`,
     updates
   );
 
@@ -91,16 +84,14 @@ export const updateStopAPI = async (itineraryId, stopId, updates, userId) => {
  * Delete a stop from an itinerary
  * @param {string} itineraryId - Itinerary ID
  * @param {string} stopId - Stop ID
- * @param {string} userId - User ID
  * @returns {Promise<Object>} Delete result
  */
-export const deleteStopAPI = async (itineraryId, stopId, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const deleteStopAPI = async (itineraryId, stopId) => {
   const response = await apiHelper.delete(
     `${apiUrls.itinerary.deleteStop(
       itineraryId,
       stopId
-    )}?user_id=${actualUserId}`
+    )}`
   );
 
   return response;
@@ -120,7 +111,6 @@ export const reorderStopsAPI = async (
   stopIds,
   userId
 ) => {
-  const actualUserId = getCurrentUserId(userId);
   // Update each stop's order_index
   const updatePromises = stopIds.map((stopId, index) =>
     updateStopAPI(
@@ -157,7 +147,6 @@ export const moveStopToDayAPI = async (
   toOrderIndex = 1,
   userId
 ) => {
-  const actualUserId = getCurrentUserId(userId);
   const response = await updateStopAPI(
     itineraryId,
     stopId,
@@ -179,7 +168,6 @@ export const moveStopToDayAPI = async (
  * @returns {Promise<Array>} Created stops
  */
 export const bulkAddStopsAPI = async (itineraryId, stops, userId) => {
-  const actualUserId = getCurrentUserId(userId);
   const createPromises = stops.map((stopData) =>
     addStopAPI(itineraryId, stopData, userId)
   );
@@ -196,7 +184,6 @@ export const bulkAddStopsAPI = async (itineraryId, stops, userId) => {
  * @returns {Promise<Array>} Stops for the day
  */
 export const fetchDayStopsAPI = async (itineraryId, dayIndex, userId) => {
-  const actualUserId = getCurrentUserId(userId);
   const allStops = await fetchItineraryStopsAPI(itineraryId, userId);
   return allStops
     .filter((stop) => stop.day_index === dayIndex)
@@ -219,7 +206,6 @@ export const updateStopTimingAPI = async (
   stayMinutes,
   userId
 ) => {
-  const actualUserId = getCurrentUserId(userId);
   return await updateStopAPI(
     itineraryId,
     stopId,
@@ -240,7 +226,6 @@ export const updateStopTimingAPI = async (
  * @returns {Promise<Object>} Update result
  */
 export const addStopNotesAPI = async (itineraryId, stopId, notes, userId) => {
-  const actualUserId = getCurrentUserId(userId);
   return await updateStopAPI(
     itineraryId,
     stopId,
@@ -260,7 +245,6 @@ export const addStopNotesAPI = async (itineraryId, stopId, notes, userId) => {
  * @returns {Promise<Object>} Update result
  */
 export const addStopTagsAPI = async (itineraryId, stopId, tags, userId) => {
-  const actualUserId = getCurrentUserId(userId);
   return await updateStopAPI(
     itineraryId,
     stopId,
@@ -278,7 +262,6 @@ export const addStopTagsAPI = async (itineraryId, stopId, tags, userId) => {
  * @returns {Promise<Object>} Stop statistics
  */
 export const getStopStatsAPI = async (itineraryId, userId) => {
-  const actualUserId = getCurrentUserId(userId);
   const stops = await fetchItineraryStopsAPI(itineraryId, userId);
 
   const totalStops = stops.length;

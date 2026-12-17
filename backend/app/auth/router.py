@@ -1,11 +1,12 @@
 """Authentication Router."""
 
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.shared.db.session import get_db
 from app.auth import GoogleLoginRequest, LoginResponse, LogoutResponse
 from app.auth.controls import login_control, logout_control
+from app.auth.dependencies import get_current_user_id
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -54,7 +55,7 @@ async def login(
     description="Logout the current user.",
 )
 async def logout(
-    user_id: str = Query(..., description="User ID (from JWT token)"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> LogoutResponse:
     """

@@ -6,7 +6,7 @@ Trợ lý du lịch AI cho Đà Nẵng. Ý tưởng sản phẩm: [docs/IDEA.md]
 
 | Thư mục | Nội dung |
 |---|---|
-| `backend/` | API FastAPI (Python 3.11): `app/`, `tests/`, `scripts/`, `Dockerfile` |
+| `backend/` | API FastAPI (Python 3.11): `app/`, `db/`, `tests/`, `scripts/`, `Dockerfile` |
 | `frontend/` | Web React + Vite: `src/`, `public/` |
 | `docs/` | Tài liệu chung, `docs/backend/`, `docs/frontend/` |
 
@@ -18,6 +18,7 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 Copy-Item .env.example .env   # chỉ lần đầu, khi chưa có .env; rồi điền giá trị thật
+python scripts/import_osm.py   # nạp địa điểm sau khi đã chạy db/schema.sql
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -32,9 +33,9 @@ Copy-Item .env.example .env   # chỉ lần đầu, khi chưa có .env
 npm run dev
 ```
 
-Frontend gọi API theo `VITE_API_URL` trong `frontend/.env`. Để trống thì dùng API đã deploy trên Hugging Face.
+Frontend gọi API theo `VITE_API_URL` trong `frontend/.env`. Để trống thì gọi `http://127.0.0.1:8000`.
 
 ## Deploy
 
-- **Frontend (Vercel):** đặt Root Directory là `frontend`, thêm biến môi trường nếu cần.
-- **Backend (Hugging Face Spaces):** `git subtree push --prefix backend hf main`, xem [backend/DEPLOYMENT.md](backend/DEPLOYMENT.md).
+- **Frontend (Vercel):** Root Directory là `frontend`; đặt `VITE_API_URL` và `VITE_GOOGLE_CLIENT_ID`.
+- **Backend (Render) và dữ liệu (Supabase):** xem [backend/DEPLOYMENT.md](backend/DEPLOYMENT.md).

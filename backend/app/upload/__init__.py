@@ -2,9 +2,10 @@
 
 import uuid
 from datetime import datetime
-from fastapi import APIRouter, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
 from pydantic import BaseModel, Field
 
+from app.auth.dependencies import get_current_user_id
 from app.shared.integrations.supabase_client import supabase
 from app.core.config import settings
 
@@ -42,7 +43,7 @@ Max size: 10MB
 )
 async def upload_image(
     file: UploadFile = File(..., description="Image file to upload"),
-    user_id: str = "anonymous",
+    user_id: str = Depends(get_current_user_id),
 ) -> UploadResponse:
     """Upload image to Supabase Storage and return public URL."""
     
@@ -65,7 +66,7 @@ async def upload_image(
         )
     
     # Generate unique filename
-    ext = file.filename.split(".")[-1] if file.filename and "." in file.filename else "jpg"
+    ext = file.content_type.split("/")[-1]  # never from the file name, which the caller controls
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     unique_id = str(uuid.uuid4())[:8]
     filename = f"{user_id}/{timestamp}_{unique_id}.{ext}"

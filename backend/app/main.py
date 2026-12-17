@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.api.router import router as api_router
 from app.planner.router import router as planner_router
@@ -15,24 +16,14 @@ from app.users.router import router as users_router
 from app.itineraries.router import router as itineraries_router
 from app.auth.router import router as auth_router
 from app.shared.db.session import engine
-from app.shared.integrations.neo4j_client import neo4j_client
+from app.core.config import settings
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan handler for startup/shutdown."""
-    # Startup - preload SigLIP model
-    try:
-        from app.shared.integrations.siglip_client import get_siglip_client
-        siglip = get_siglip_client()
-        print(f"✅ SigLIP ready: {siglip.is_loaded}")
-    except Exception as e:
-        print(f"⚠️ SigLIP not loaded (image search disabled): {e}")
-    
     yield
-    
-    # Shutdown
-    await neo4j_client.close()
+
     await engine.dispose()
 
 
@@ -62,10 +53,10 @@ Intelligent travel assistant for Da Nang with 3 MCP tools + Trip Planner:
     lifespan=lifespan,
 )
 
-# CORS middleware - allow all for demo
+# CORS middleware - only the web origins we list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[o.strip().rstrip("/") for o in settings.cors_origins.split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -90,13 +81,16 @@ async def health_check():
 
     Returns status of the application and connected services.
     """
-    neo4j_ok = await neo4j_client.verify_connectivity()
+    try:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+        database = "connected"
+    except Exception:
+        database = "disconnected"
     return {
-        "status": "healthy",
-        "version": "0.2.0",
-        "services": {
-            "neo4j": "connected" if neo4j_ok else "disconnected",
-        },
+        "status": "healthy" if database == "connected" else "degraded",
+        "version": "0.3.0",
+        "services": {"database": database},
     }
 
 

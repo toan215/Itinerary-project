@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.mmca_agent import MMCAAgent
 from app.agent.react_agent import ReActAgent
+from app.auth.dependencies import get_current_user_id, get_optional_user_id
 from app.shared.db.session import get_db
 from app.core.config import settings
 from app.mcp.tools import mcp_tools
@@ -47,13 +48,13 @@ class ChatRequest(BaseModel):
         examples=["https://example.com/cafe.jpg"],
     )
     provider: LLMProvider = Field(
-        default=LLMProvider.MEGALLM,
+        default=LLMProvider.GOOGLE,
         description="LLM provider to use: Google or MegaLLM",
     )
     model: str | None = Field(
         None,
         description=f"Model name. Defaults: Google={settings.default_gemini_model}, MegaLLM={settings.default_megallm_model}",
-        examples=["gemini-2.0-flash", "deepseek-r1-distill-llama-70b"],
+        examples=["gemini-3.8-flash"],
     )
     react_mode: bool = Field(
         default=False,
@@ -155,7 +156,7 @@ class NearbyResponse(BaseModel):
 class ClearHistoryRequest(BaseModel):
     """Clear history request model."""
 
-    user_id: str = Field(..., description="User ID to clear history for")
+    user_id: str | None = Field(None, description="Ignored: the token says who is calling")
     session_id: str | None = Field(
         None,
         description="Session ID to clear (clears all if not provided)",
@@ -189,9 +190,9 @@ class MessagesResponse(BaseModel):
 @router.post(
     "/nearby",
     response_model=NearbyResponse,
-    summary="Find nearby places (Neo4j)",
+    summary="Find nearby places",
     description="""
-Find places near a given location using Neo4j spatial query.
+Find places near a given location using a PostGIS query.
 
 This endpoint directly tests the `find_nearby_places` MCP tool.
 
@@ -202,7 +203,7 @@ This endpoint directly tests the `find_nearby_places` MCP tool.
 )
 async def find_nearby(request: NearbyRequest) -> NearbyResponse:
     """
-    Find nearby places using Neo4j graph database.
+    Find nearby places using PostGIS.
 
     Directly calls the find_nearby_places MCP tool.
     """
@@ -285,6 +286,18 @@ async def enrich_places_from_ids(place_ids: list[str], db: AsyncSession) -> list
     return places
 
 
+def history_key(user_id: str | None, session_id: str) -> str | None:
+    """Where a conversation is kept. Guests are told apart by their random session id."""
+    if user_id:
+        return user_id
+    return f"anon:{session_id}" if session_id != "default" else None
+
+
+def require_own_history(user_id: str, current_user_id: str) -> None:
+    if user_id != current_user_id:
+        raise HTTPException(status_code=403, detail="You can only read your own chat history")
+
+
 @router.post(
     "/chat",
     response_model=ChatResponse,
@@ -294,11 +307,11 @@ Chat with the Multi-Modal Contextual Agent (MMCA).
 
 ## Session Management
 - Each user can have up to **3 sessions** stored
-- Provide `user_id` and optional `session_id` to maintain conversation history
+- Signed in (Bearer token): history is kept per account. Guests send a random `session_id`
 - History is automatically injected into the agent prompt
 
 ## LLM Providers
-- **Google**: Gemini models (gemini-2.0-flash, etc.)
+- **Google**: Gemini models (gemini-3.8-flash, etc.)
 - **MegaLLM**: DeepSeek models (deepseek-r1-distill-llama-70b, etc.)
 
 ## Examples
@@ -308,6 +321,7 @@ Chat with the Multi-Modal Contextual Agent (MMCA).
 )
 async def chat(
     request: ChatRequest,
+    current_user_id: str | None = Depends(get_optional_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ChatResponse:
     """
@@ -317,6 +331,9 @@ async def chat(
     The agent will analyze your intent, query relevant data sources,
     and return a synthesized response with conversation context.
     """
+    if request.provider == LLMProvider.MEGALLM and not settings.megallm_api_key:
+        raise HTTPException(status_code=400, detail="MegaLLM is not configured")
+
     # Determine model to use
     if request.model:
         model = request.model
@@ -328,20 +345,18 @@ async def chat(
     # Get session ID
     session_id = request.session_id or "default"
 
-    # Get conversation history for context
-    history = chat_history.get_history(
-        user_id=request.user_id,
-        session_id=session_id,
-        max_messages=6,  # Last 3 exchanges (6 messages)
-    )
+    key = history_key(current_user_id, session_id)
+    user_id = current_user_id or "anonymous"
+
+    def remember(role: str, content: str) -> None:
+        if key:
+            chat_history.add_message(user_id=key, role=role, content=content, session_id=session_id)
+
+    # Get conversation history for context (last 3 exchanges)
+    history = chat_history.get_history(user_id=key, session_id=session_id, max_messages=6) if key else None
 
     # Add user message to history
-    chat_history.add_message(
-        user_id=request.user_id,
-        role="user",
-        content=request.message,
-        session_id=session_id,
-    )
+    remember("user", request.message)
 
     # Choose agent based on react_mode
     if request.react_mode:
@@ -363,12 +378,7 @@ async def chat(
         workflow_data = workflow.to_dict()
         
         # Add assistant response to history
-        chat_history.add_message(
-            user_id=request.user_id,
-            role="assistant",
-            content=response_text,
-            session_id=session_id,
-        )
+        remember("assistant", response_text)
         
         # Enrich LLM-selected place_ids with DB data
         places = await enrich_places_from_ids(agent_state.selected_place_ids, db)
@@ -378,7 +388,7 @@ async def chat(
             status="success",
             provider=request.provider.value,
             model=model,
-            user_id=request.user_id,
+            user_id=user_id,
             session_id=session_id,
             places=places,
             tools_used=list(agent_state.context.keys()),
@@ -398,12 +408,7 @@ async def chat(
         )
 
         # Add assistant response to history
-        chat_history.add_message(
-            user_id=request.user_id,
-            role="assistant",
-            content=result.response,
-            session_id=session_id,
-        )
+        remember("assistant", result.response)
 
         # Extract places from tool results if available
         places = []
@@ -435,7 +440,7 @@ async def chat(
             status="success",
             provider=request.provider.value,
             model=model,
-            user_id=request.user_id,
+            user_id=user_id,
             session_id=session_id,
             places=places,
             tools_used=result.tools_used,
@@ -448,14 +453,20 @@ async def chat(
     summary="Clear chat history",
     description="Clears the conversation history for a specific user/session.",
 )
-async def clear_chat(request: ClearHistoryRequest):
-    """Clear conversation history for a user."""
-    if request.session_id:
-        chat_history.clear_session(request.user_id, request.session_id)
-        message = f"Session '{request.session_id}' cleared for user '{request.user_id}'"
+async def clear_chat(
+    request: ClearHistoryRequest,
+    current_user_id: str | None = Depends(get_optional_user_id),
+):
+    """Clear the caller's own conversation history."""
+    key = history_key(current_user_id, request.session_id or "default")
+    if key and request.session_id:
+        chat_history.clear_session(key, request.session_id)
+        message = f"Session '{request.session_id}' cleared"
+    elif key:
+        chat_history.clear_all_sessions(key)
+        message = "All sessions cleared"
     else:
-        chat_history.clear_all_sessions(request.user_id)
-        message = f"All sessions cleared for user '{request.user_id}'"
+        message = "Nothing to clear"
 
     return {"status": "success", "message": message}
 
@@ -466,8 +477,12 @@ async def clear_chat(request: ClearHistoryRequest):
     summary="Get chat history info",
     description="Get information about user's chat sessions.",
 )
-async def get_history_info(user_id: str) -> HistoryResponse:
+async def get_history_info(
+    user_id: str,
+    current_user_id: str = Depends(get_current_user_id),
+) -> HistoryResponse:
     """Get chat history information for a user."""
+    require_own_history(user_id, current_user_id)
     sessions = chat_history.get_session_ids(user_id)
     messages = chat_history.get_messages(user_id)
 
@@ -488,8 +503,10 @@ async def get_history_info(user_id: str) -> HistoryResponse:
 async def get_chat_messages(
     user_id: str,
     session_id: str = "default",
+    current_user_id: str = Depends(get_current_user_id),
 ) -> MessagesResponse:
     """Get chat messages for a session."""
+    require_own_history(user_id, current_user_id)
     messages = chat_history.get_messages(user_id, session_id)
     
     return MessagesResponse(

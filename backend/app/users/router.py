@@ -1,9 +1,10 @@
 """User Profile Router."""
 
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
+from app.auth.dependencies import get_current_user_id
 from app.shared.db.session import get_db
 from app.users import Profile, ProfileUpdate, ProfileResponse
 
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/users", tags=["Users"])
     description="Returns the profile for the authenticated user.",
 )
 async def get_my_profile(
-    user_id: str = Query(..., description="User ID (from auth)"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ProfileResponse:
     """Get current user's profile."""
@@ -57,7 +58,7 @@ async def get_my_profile(
 )
 async def update_my_profile(
     updates: ProfileUpdate,
-    user_id: str = Query(..., description="User ID (from auth)"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ProfileResponse:
     """Update current user's profile."""
@@ -115,13 +116,17 @@ async def update_my_profile(
     "/{user_id}",
     response_model=ProfileResponse,
     summary="Get user profile by ID",
-    description="Returns the profile for a specific user (admin only).",
+    description="Returns a profile. Callers may only read their own.",
 )
 async def get_profile_by_id(
     user_id: str,
+    current_user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ProfileResponse:
     """Get user profile by ID."""
+    if user_id != current_user_id:
+        raise HTTPException(status_code=403, detail="You can only read your own profile")
+
     result = await db.execute(
         text("""
             SELECT id, full_name, phone, role, locale, avatar_url, created_at, updated_at

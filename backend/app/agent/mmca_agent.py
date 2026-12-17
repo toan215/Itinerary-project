@@ -100,7 +100,7 @@ class MMCAAgent:
     - MegaLLM: DeepSeek models (OpenAI-compatible)
     """
 
-    def __init__(self, provider: str = "MegaLLM", model: str | None = None):
+    def __init__(self, provider: str = "Google", model: str | None = None):
         """
         Initialize agent with LLM provider and model.
 

@@ -41,14 +41,13 @@ export const loginWithGoogleAPI = async (accessToken) => {
 
 /**
  * Logout user
- * @param {string} userId - User ID
  * @returns {Promise<Object>} Logout response
  */
-export const logoutAPI = async (userId) => {
+export const logoutAPI = async () => {
   try {
-    const response = await axios.post(
-      `${baseUrl}${apiUrls.auth.logout}?user_id=${userId}`
-    );
+    const response = await axios.post(`${baseUrl}${apiUrls.auth.logout}`, null, {
+      headers: { Authorization: `Bearer ${getAuthToken()}` },
+    });
 
     // Clear all user data from localStorage
     localStorage.removeItem("jwt_token");

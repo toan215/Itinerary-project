@@ -39,7 +39,7 @@ class ReActAgent:
     using previous results to inform subsequent actions.
     """
     
-    def __init__(self, provider: str = "MegaLLM", model: str | None = None, max_steps: int = 5):
+    def __init__(self, provider: str = "Google", model: str | None = None, max_steps: int = 5):
         """
         Initialize ReAct agent.
         

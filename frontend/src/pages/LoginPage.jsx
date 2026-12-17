@@ -106,7 +106,7 @@ const LoginPage = () => {
 
           {/* Footer */}
           <div className="text-sm text-white/70">
-            © 2024 Danang Tourism Super Agent • Privacy • Terms
+            © 2025 LocalMate. All rights reserved. • Privacy • Terms
           </div>
         </div>
       </div>

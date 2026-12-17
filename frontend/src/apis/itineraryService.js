@@ -5,7 +5,6 @@
 
 import apiHelper from "../utils/apiHelper";
 import { apiUrls } from "../utils/constants";
-import { getCurrentUserId } from "../utils/authHelpers";
 import {
   transformBackendToFrontend,
   transformStopToBackend,
@@ -15,13 +14,11 @@ import {
 
 /**
  * Fetch all itineraries for a user
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Array>} Array of itineraries
  */
-export const fetchUserItinerariesAPI = async (userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const fetchUserItinerariesAPI = async () => {
   const response = await apiHelper.get(
-    `${apiUrls.itinerary.list}?user_id=${actualUserId}`
+    `${apiUrls.itinerary.list}`
   );
   return response;
 };
@@ -29,13 +26,11 @@ export const fetchUserItinerariesAPI = async (userId) => {
 /**
  * Fetch single itinerary by ID with all stops
  * @param {string} itineraryId - Itinerary ID
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Object>} Itinerary with stops in frontend format
  */
-export const fetchItineraryByIdAPI = async (itineraryId, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const fetchItineraryByIdAPI = async (itineraryId) => {
   const response = await apiHelper.get(
-    `${apiUrls.itinerary.get(itineraryId)}?user_id=${actualUserId}`
+    `${apiUrls.itinerary.get(itineraryId)}`
   );
 
   if (response?.itinerary) {
@@ -79,11 +74,9 @@ export const fetchItineraryFromBackend = async (userId = "anonymous") => {
 /**
  * Create a new itinerary
  * @param {Object} itineraryData - Itinerary data
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Object>} Created itinerary
  */
-export const createItineraryAPI = async (itineraryData, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const createItineraryAPI = async (itineraryData) => {
   const {
     title = "My Trip to Da Nang",
     startDate,
@@ -104,7 +97,7 @@ export const createItineraryAPI = async (itineraryData, userId) => {
   });
 
   const response = await apiHelper.post(
-    `${apiUrls.itinerary.create}?user_id=${actualUserId}`,
+    `${apiUrls.itinerary.create}`,
     request
   );
 
@@ -115,13 +108,11 @@ export const createItineraryAPI = async (itineraryData, userId) => {
  * Update itinerary details
  * @param {string} itineraryId - Itinerary ID
  * @param {Object} updates - Fields to update
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Object>} Update result
  */
-export const updateItineraryAPI = async (itineraryId, updates, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const updateItineraryAPI = async (itineraryId, updates) => {
   const response = await apiHelper.put(
-    `${apiUrls.itinerary.update(itineraryId)}?user_id=${actualUserId}`,
+    `${apiUrls.itinerary.update(itineraryId)}`,
     updates
   );
 
@@ -131,13 +122,11 @@ export const updateItineraryAPI = async (itineraryId, updates, userId) => {
 /**
  * Delete an itinerary
  * @param {string} itineraryId - Itinerary ID
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Object>} Delete result
  */
-export const deleteItineraryAPI = async (itineraryId, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const deleteItineraryAPI = async (itineraryId) => {
   const response = await apiHelper.delete(
-    `${apiUrls.itinerary.delete(itineraryId)}?user_id=${actualUserId}`
+    `${apiUrls.itinerary.delete(itineraryId)}`
   );
 
   return response;
@@ -147,11 +136,9 @@ export const deleteItineraryAPI = async (itineraryId, userId) => {
  * Add a stop to the itinerary
  * @param {string} itineraryId - Itinerary ID
  * @param {Object} stopData - Stop data
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Object>} Created stop
  */
-export const addStopAPI = async (itineraryId, stopData, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const addStopAPI = async (itineraryId, stopData) => {
   const { destination, dayIndex, orderIndex, time, stayMinutes, notes, tags } =
     stopData;
 
@@ -169,7 +156,7 @@ export const addStopAPI = async (itineraryId, stopData, userId) => {
   );
 
   const response = await apiHelper.post(
-    `${apiUrls.itinerary.addStop(itineraryId)}?user_id=${actualUserId}`,
+    `${apiUrls.itinerary.addStop(itineraryId)}`,
     backendStop
   );
 
@@ -181,16 +168,14 @@ export const addStopAPI = async (itineraryId, stopData, userId) => {
  * @param {string} itineraryId - Itinerary ID
  * @param {string} stopId - Stop ID
  * @param {Object} updates - Fields to update
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Object>} Update result
  */
-export const updateStopAPI = async (itineraryId, stopId, updates, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const updateStopAPI = async (itineraryId, stopId, updates) => {
   const response = await apiHelper.put(
     `${apiUrls.itinerary.updateStop(
       itineraryId,
       stopId
-    )}?user_id=${actualUserId}`,
+    )}`,
     updates
   );
 
@@ -201,16 +186,14 @@ export const updateStopAPI = async (itineraryId, stopId, updates, userId) => {
  * Delete a stop from the itinerary
  * @param {string} itineraryId - Itinerary ID
  * @param {string} stopId - Stop ID
- * @param {string} userId - User ID
  * @returns {Promise<Object>} Delete result
  */
-export const deleteStopAPI = async (itineraryId, stopId, userId) => {
-  const actualUserId = getCurrentUserId(userId);
+export const deleteStopAPI = async (itineraryId, stopId) => {
   const response = await apiHelper.delete(
     `${apiUrls.itinerary.deleteStop(
       itineraryId,
       stopId
-    )}?user_id=${actualUserId}`
+    )}`
   );
 
   return response;
@@ -220,19 +203,14 @@ export const deleteStopAPI = async (itineraryId, stopId, userId) => {
  * Optimize itinerary route for a specific day
  * @param {string} itineraryId - Itinerary ID
  * @param {number} startDay - Day to optimize (1-indexed)
- * @param {string} [userId] - User ID (defaults to current authenticated user)
  * @returns {Promise<Object>} Optimization result
  */
-export const optimizeItineraryAPI = async (
-  itineraryId,
-  startDay = 1,
-  userId
-) => {
-  const actualUserId = getCurrentUserId(userId);
+export const optimizeItineraryAPI = async (itineraryId,
+  startDay = 1) => {
   const response = await apiHelper.post(
     `${apiUrls.itinerary.get(
       itineraryId
-    )}/optimize?user_id=${actualUserId}&start_day=${startDay}`
+    )}/optimize?start_day=${startDay}`
   );
 
   return response;

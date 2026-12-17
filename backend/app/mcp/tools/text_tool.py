@@ -21,7 +21,7 @@ class TextSearchResult:
     place_id: str
     name: str
     category: str
-    rating: float
+    rating: float | None
     similarity: float
     description: str = ""
     source_text: str = ""
@@ -160,7 +160,7 @@ async def retrieve_context_text(
             place_id=r.place_id,
             name=r.name or '',
             category=r.category or '',
-            rating=float(r.rating) if r.rating else 0.0,
+            rating=float(r.rating) if r.rating else None,
             similarity=round(score, 4),
             description=raw_data.get('description', '')[:300] if isinstance(raw_data, dict) else '',
             source_text=r.source_text[:300] if r.source_text else '',

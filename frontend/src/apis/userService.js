@@ -35,15 +35,12 @@ const createAuthAxios = () => {
 
 /**
  * Fetch current user profile
- * @param {string} userId - User ID
  * @returns {Promise<Object>} User profile data
  */
-export const fetchUserProfileAPI = async (userId) => {
+export const fetchUserProfileAPI = async () => {
   try {
     const api = createAuthAxios();
-    const response = await api.get(apiUrls.users.me, {
-      params: { user_id: userId },
-    });
+    const response = await api.get(apiUrls.users.me);
 
     return response.data.profile;
   } catch (error) {
@@ -75,7 +72,6 @@ export const fetchUserProfileByIdAPI = async (userId) => {
 
 /**
  * Update user profile
- * @param {string} userId - User ID
  * @param {Object} updates - Profile fields to update
  * @param {string} [updates.full_name] - Full name
  * @param {string} [updates.phone] - Phone number
@@ -83,12 +79,10 @@ export const fetchUserProfileByIdAPI = async (userId) => {
  * @param {string} [updates.avatar_url] - Avatar URL
  * @returns {Promise<Object>} Updated profile
  */
-export const updateUserProfileAPI = async (userId, updates) => {
+export const updateUserProfileAPI = async (updates) => {
   try {
     const api = createAuthAxios();
-    const response = await api.put(apiUrls.users.me, updates, {
-      params: { user_id: userId },
-    });
+    const response = await api.put(apiUrls.users.me, updates);
 
     return response.data.profile;
   } catch (error) {
@@ -99,19 +93,15 @@ export const updateUserProfileAPI = async (userId, updates) => {
 
 /**
  * Update user avatar
- * @param {string} userId - User ID
  * @param {string} avatarUrl - New avatar URL
  * @returns {Promise<Object>} Updated profile
  */
-export const updateUserAvatarAPI = async (userId, avatarUrl) => {
+export const updateUserAvatarAPI = async (avatarUrl) => {
   try {
     const api = createAuthAxios();
     const response = await api.put(
       apiUrls.users.me,
-      { avatar_url: avatarUrl },
-      {
-        params: { user_id: userId },
-      }
+      { avatar_url: avatarUrl }
     );
 
     return response.data.profile;
@@ -136,7 +126,7 @@ export const uploadAvatarAPI = async (userId, avatarFile) => {
     const avatarUrl = URL.createObjectURL(avatarFile);
 
     // Update profile with new avatar URL
-    const profile = await updateUserAvatarAPI(userId, avatarUrl);
+    const profile = await updateUserAvatarAPI(avatarUrl);
 
     return {
       success: true,
@@ -153,19 +143,15 @@ export const uploadAvatarAPI = async (userId, avatarFile) => {
 
 /**
  * Update user locale/language preference
- * @param {string} userId - User ID
  * @param {string} locale - Locale code (e.g., 'vi_VN', 'en_US')
  * @returns {Promise<Object>} Updated profile
  */
-export const updateUserLocaleAPI = async (userId, locale) => {
+export const updateUserLocaleAPI = async (locale) => {
   try {
     const api = createAuthAxios();
     const response = await api.put(
       apiUrls.users.me,
-      { locale },
-      {
-        params: { user_id: userId },
-      }
+      { locale }
     );
 
     return response.data.profile;
@@ -177,19 +163,15 @@ export const updateUserLocaleAPI = async (userId, locale) => {
 
 /**
  * Update user phone number
- * @param {string} userId - User ID
  * @param {string} phone - Phone number
  * @returns {Promise<Object>} Updated profile
  */
-export const updateUserPhoneAPI = async (userId, phone) => {
+export const updateUserPhoneAPI = async (phone) => {
   try {
     const api = createAuthAxios();
     const response = await api.put(
       apiUrls.users.me,
-      { phone },
-      {
-        params: { user_id: userId },
-      }
+      { phone }
     );
 
     return response.data.profile;

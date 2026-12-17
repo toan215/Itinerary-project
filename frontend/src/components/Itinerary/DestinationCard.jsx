@@ -120,11 +120,16 @@ const DestinationCard = ({
           {destination.name}
         </Text>
         <Text size="xs" c="dimmed">
-          ⭐{" "}
-          <Text span c="black">
-            {destination.rating}
-          </Text>{" "}
-          • {destination.type}
+          {destination.rating && (
+            <>
+              ⭐{" "}
+              <Text span c="black">
+                {destination.rating}
+              </Text>{" "}
+              •{" "}
+            </>
+          )}
+          {destination.type}
         </Text>
         <Text size="xs" c="dimmed">
           {destination.description}

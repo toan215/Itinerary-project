@@ -2,8 +2,8 @@
 
 Tools:
 1. retrieve_context_text - Text search via pgvector + places_metadata
-2. retrieve_similar_visuals - Image search via pgvector + places_metadata  
-3. find_nearby_places - Neo4j spatial search + place details
+2. retrieve_similar_visuals - Photo description + text search  
+3. find_nearby_places - PostGIS spatial search + place details
 """
 
 from app.mcp.tools.text_tool import (
@@ -65,7 +65,7 @@ class MCPTools:
 
     # Visual Tool
     async def retrieve_similar_visuals(self, db, image_url=None, image_bytes=None, limit=10, threshold=0.2):
-        """Visual similarity search using image embeddings."""
+        """Find places matching a photo."""
         return await retrieve_similar_visuals(db, image_url, image_bytes, limit, threshold)
 
     async def search_by_image_url(self, db, image_url, limit=10):
@@ -78,7 +78,7 @@ class MCPTools:
 
     # Graph Tool
     async def find_nearby_places(self, lat, lng, max_distance_km=5.0, category=None, limit=10):
-        """Find nearby places using Neo4j spatial query."""
+        """Find nearby places using PostGIS."""
         return await find_nearby_places(lat, lng, max_distance_km, category, limit)
 
     async def get_place_details(self, place_id, include_nearby=True, include_same_category=True, nearby_limit=5):
@@ -94,7 +94,7 @@ class MCPTools:
         return await geocode_location(location_name, country)
 
     async def get_location_coordinates(self, location_name):
-        """Get coordinates for a location (Neo4j + OSM fallback)."""
+        """Get coordinates for a location (database + OSM fallback)."""
         return await get_location_coordinates(location_name)
     
     # Social Tool

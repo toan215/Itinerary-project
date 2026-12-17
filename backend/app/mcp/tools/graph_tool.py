@@ -1,9 +1,9 @@
-"""Graph Tool - Neo4j spatial search with place details, relationships, and OSM geocoding.
+"""Graph Tool - PostGIS spatial search with place details and OSM geocoding.
 
 Features:
 - Spatial search (find nearby places by coordinates)
-- Place details with photos and reviews
-- Same category relationships
+- Place details
+- Same category places
 - OpenStreetMap geocoding fallback
 """
 
@@ -11,8 +11,10 @@ from dataclasses import dataclass, field
 from typing import Optional, Any
 
 import httpx
+from sqlalchemy import text
 
-from app.shared.integrations.neo4j_client import neo4j_client
+from app.places.osm import normalize_category
+from app.shared.db.session import async_session_maker
 
 
 @dataclass
@@ -36,7 +38,7 @@ class NearbyPlace:
     place_id: str
     name: str
     category: str
-    rating: float
+    rating: float | None
     distance_km: float
 
 
@@ -51,12 +53,12 @@ class Review:
 
 @dataclass
 class PlaceDetails:
-    """Complete place details from Neo4j."""
+    """Complete place details."""
 
     place_id: str
     name: str
     category: str
-    rating: float
+    rating: float | None
     address: str
     phone: str | None = None
     website: str | None = None
@@ -73,7 +75,7 @@ class PlaceDetails:
     same_category: list[dict[str, Any]] = field(default_factory=list)
 
 
-# Available categories in Neo4j
+# Categories the agent may ask for
 AVAILABLE_CATEGORIES = [
     "Asian restaurant", "Athletic club", "Badminton court", "Bakery", "Bar",
     "Bistro", "Board game club", "Breakfast restaurant", "Cafe",
@@ -118,6 +120,27 @@ Japanese restaurant, Korean restaurant, Gym, Fitness center, v.v.""",
 }
 
 
+async def _fetch(sql: str, params: dict) -> list[dict[str, Any]]:
+    """Run a read query and return rows as dicts."""
+    async with async_session_maker() as session:
+        result = await session.execute(text(sql), params)
+        return [dict(row) for row in result.mappings()]
+
+
+def _rating(value: Any) -> float | None:
+    """OpenStreetMap places have no rating; keep it empty instead of showing 0 stars."""
+    return float(value) if value is not None else None
+
+
+def _like(value: str) -> str:
+    """A LIKE pattern that matches `value` anywhere, with wildcards in it taken literally."""
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+_POINT = "ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography"
+
+
 async def find_nearby_places(
     lat: float,
     lng: float,
@@ -126,7 +149,7 @@ async def find_nearby_places(
     limit: int = 10,
 ) -> list[PlaceResult]:
     """
-    Find nearby places using Neo4j spatial query.
+    Find nearby places with PostGIS.
 
     Args:
         lat: Center latitude
@@ -138,53 +161,41 @@ async def find_nearby_places(
     Returns:
         List of nearby places ordered by distance
     """
-    category_filter = ""
-    if category:
-        category_filter = "AND toLower(p.category) CONTAINS toLower($category)"
-
-    query = f"""
-    MATCH (p:Place)
-    WITH p, point.distance(
-        point({{latitude: p.latitude, longitude: p.longitude}}),
-        point({{latitude: $lat, longitude: $lng}})
-    ) / 1000 as distance_km
-    WHERE distance_km <= $max_distance {category_filter}
-    RETURN 
-        p.id as place_id,
-        p.name as name,
-        p.category as category,
-        p.latitude as lat,
-        p.longitude as lng,
-        distance_km,
-        p.rating as rating,
-        p.description as description
-    ORDER BY distance_km
-    LIMIT $limit
-    """
-
-    params = {
+    params: dict[str, Any] = {
         "lat": lat,
         "lng": lng,
-        "max_distance": max_distance_km,
+        "meters": max_distance_km * 1000,
         "limit": limit,
     }
+    category_filter = ""
     if category:
-        params["category"] = category
+        category_filter = "AND category ILIKE :category"
+        params["category"] = _like(normalize_category(category))
 
-    results = await neo4j_client.run_cypher(query, params)
+    rows = await _fetch(
+        f"""
+        SELECT place_id, name, category, lat, lng, rating, raw_data,
+               ST_Distance(coordinates, {_POINT}) / 1000 AS distance_km
+        FROM places_metadata
+        WHERE ST_DWithin(coordinates, {_POINT}, :meters) {category_filter}
+        ORDER BY distance_km
+        LIMIT :limit
+        """,
+        params,
+    )
 
     return [
         PlaceResult(
             place_id=r["place_id"],
             name=r["name"],
-            category=r["category"] or '',
-            lat=r["lat"] or 0.0,
-            lng=r["lng"] or 0.0,
-            distance_km=r.get("distance_km"),
-            rating=r.get("rating"),
-            description=r.get("description"),
+            category=r["category"] or "",
+            lat=r["lat"],
+            lng=r["lng"],
+            distance_km=r["distance_km"],
+            rating=_rating(r["rating"]),
+            description=(r["raw_data"] or {}).get("description"),
         )
-        for r in results
+        for r in rows
     ]
 
 
@@ -195,7 +206,9 @@ async def get_place_details(
     nearby_limit: int = 5,
 ) -> PlaceDetails | None:
     """
-    Get complete place details including photos, reviews, and relationships.
+    Get complete place details.
+
+    Photos and reviews are empty: the OpenStreetMap data does not include them.
 
     Args:
         place_id: The place identifier
@@ -206,63 +219,35 @@ async def get_place_details(
     Returns:
         PlaceDetails or None if not found
     """
-    # Main place query with photos and reviews
-    query = """
-    MATCH (p:Place {id: $place_id})
-    OPTIONAL MATCH (p)-[:HAS_PHOTO]->(photo:Photo)
-    OPTIONAL MATCH (p)-[:HAS_REVIEW]->(review:Review)
-    RETURN p,
-           collect(DISTINCT photo.path) as photos,
-           collect(DISTINCT {
-               text: review.text,
-               rating: review.rating,
-               reviewer: review.reviewer
-           }) as reviews
-    """
-
-    results = await neo4j_client.run_cypher(query, {"place_id": place_id})
-
-    if not results or not results[0].get('p'):
+    rows = await _fetch(
+        """
+        SELECT place_id, name, category, address, rating, lat, lng, raw_data
+        FROM places_metadata
+        WHERE place_id = :place_id
+        """,
+        {"place_id": place_id},
+    )
+    if not rows:
         return None
 
-    record = results[0]
-    place = record['p']
-
+    place = rows[0]
+    raw = place["raw_data"] or {}
     details = PlaceDetails(
-        place_id=place.get('id', place_id),
-        name=place.get('name', 'Unknown'),
-        category=place.get('category', ''),
-        rating=float(place.get('rating', 0) or 0),
-        address=place.get('address', ''),
-        phone=place.get('phone'),
-        website=place.get('website'),
-        google_maps_url=place.get('google_maps_url'),
-        description=place.get('description'),
-        specialty=place.get('specialty'),
-        price_range=place.get('price_range'),
-        coordinates={
-            'lat': float(place.get('latitude', 0) or 0),
-            'lng': float(place.get('longitude', 0) or 0)
-        },
-        photos_count=int(place.get('photos_count', 0) or 0),
-        reviews_count=int(place.get('reviews_count', 0) or 0),
-        photos=record.get('photos', [])[:10],
-        reviews=[
-            Review(
-                text=r['text'] or '',
-                rating=int(r['rating'] or 0),
-                reviewer=r['reviewer'] or ''
-            )
-            for r in record.get('reviews', [])[:5]
-            if r.get('text')
-        ]
+        place_id=place["place_id"],
+        name=place["name"],
+        category=place["category"] or "",
+        rating=_rating(place["rating"]),
+        address=place["address"] or "",
+        phone=raw.get("phone"),
+        website=raw.get("website"),
+        description=raw.get("description"),
+        specialty=raw.get("cuisine"),
+        coordinates={"lat": place["lat"], "lng": place["lng"]},
     )
 
-    # Get nearby places
     if include_nearby:
         details.nearby_places = await get_nearby_by_relationship(place_id, nearby_limit)
 
-    # Get same category places
     if include_same_category:
         details.same_category = await get_same_category_places(place_id, nearby_limit)
 
@@ -275,7 +260,7 @@ async def get_nearby_by_relationship(
     max_distance_km: float = 2.0
 ) -> list[NearbyPlace]:
     """
-    Get places near a given place using NEAR relationship.
+    Get places near a given place.
 
     Args:
         place_id: The source place identifier
@@ -285,33 +270,30 @@ async def get_nearby_by_relationship(
     Returns:
         List of NearbyPlace objects
     """
-    query = """
-    MATCH (p:Place {id: $place_id})-[n:NEAR]-(other:Place)
-    WHERE n.distance_km <= $max_distance
-    RETURN other.id as place_id,
-           other.name as name,
-           other.category as category,
-           other.rating as rating,
-           n.distance_km as distance_km
-    ORDER BY n.distance_km
-    LIMIT $limit
-    """
-
-    results = await neo4j_client.run_cypher(query, {
-        "place_id": place_id,
-        "max_distance": max_distance_km,
-        "limit": limit
-    })
+    rows = await _fetch(
+        """
+        SELECT other.place_id, other.name, other.category, other.rating,
+               ST_Distance(other.coordinates, here.coordinates) / 1000 AS distance_km
+        FROM places_metadata here
+        JOIN places_metadata other
+          ON other.place_id <> here.place_id
+         AND ST_DWithin(other.coordinates, here.coordinates, :meters)
+        WHERE here.place_id = :place_id
+        ORDER BY distance_km
+        LIMIT :limit
+        """,
+        {"place_id": place_id, "meters": max_distance_km * 1000, "limit": limit},
+    )
 
     return [
         NearbyPlace(
-            place_id=r['place_id'],
-            name=r['name'],
-            category=r['category'] or '',
-            rating=float(r['rating'] or 0),
-            distance_km=round(float(r['distance_km'] or 0), 2)
+            place_id=r["place_id"],
+            name=r["name"],
+            category=r["category"] or "",
+            rating=_rating(r["rating"]),
+            distance_km=round(float(r["distance_km"]), 2),
         )
-        for r in results
+        for r in rows
     ]
 
 
@@ -320,7 +302,7 @@ async def get_same_category_places(
     limit: int = 5
 ) -> list[dict[str, Any]]:
     """
-    Get other places in the same category.
+    Get other places in the same category, closest first when ratings are equal.
 
     Args:
         place_id: The source place identifier
@@ -329,32 +311,29 @@ async def get_same_category_places(
     Returns:
         List of places in same category, ordered by rating
     """
-    query = """
-    MATCH (p:Place {id: $place_id})-[:IN_CATEGORY]->(c:Category)<-[:IN_CATEGORY]-(other:Place)
-    WHERE other.id <> $place_id
-    RETURN other.id as place_id,
-           other.name as name,
-           other.category as category,
-           other.rating as rating,
-           other.address as address
-    ORDER BY other.rating DESC
-    LIMIT $limit
-    """
-
-    results = await neo4j_client.run_cypher(query, {
-        "place_id": place_id,
-        "limit": limit
-    })
+    rows = await _fetch(
+        """
+        SELECT other.place_id, other.name, other.category, other.rating, other.address
+        FROM places_metadata here
+        JOIN places_metadata other
+          ON other.category = here.category AND other.place_id <> here.place_id
+        WHERE here.place_id = :place_id
+        ORDER BY other.rating DESC NULLS LAST,
+                 ST_Distance(other.coordinates, here.coordinates)
+        LIMIT :limit
+        """,
+        {"place_id": place_id, "limit": limit},
+    )
 
     return [
         {
-            'place_id': r['place_id'],
-            'name': r['name'],
-            'category': r['category'] or '',
-            'rating': float(r['rating'] or 0),
-            'address': r['address'] or ''
+            "place_id": r["place_id"],
+            "name": r["name"],
+            "category": r["category"] or "",
+            "rating": _rating(r["rating"]),
+            "address": r["address"] or "",
         }
-        for r in results
+        for r in rows
     ]
 
 
@@ -403,7 +382,8 @@ async def get_location_coordinates(location_name: str) -> tuple[float, float] | 
     """
     Get coordinates for a location name.
 
-    First tries Neo4j, then falls back to OpenStreetMap Nominatim.
+    Order: a place with exactly this name, then OpenStreetMap Nominatim (landmarks
+    such as bridges are not in our places), then a place whose name contains it.
 
     Args:
         location_name: Name of the place (e.g., "Khách sạn Rex", "Cầu Rồng")
@@ -411,23 +391,23 @@ async def get_location_coordinates(location_name: str) -> tuple[float, float] | 
     Returns:
         (lat, lng) tuple or None if not found
     """
-    # Try Neo4j first
-    try:
-        query = """
-        MATCH (p:Place)
-        WHERE toLower(p.name) CONTAINS toLower($name)
-        RETURN p.latitude as lat, p.longitude as lng
-        LIMIT 1
-        """
-        results = await neo4j_client.run_cypher(query, {"name": location_name})
-        if results and results[0].get("lat") and results[0].get("lng"):
-            return (results[0]["lat"], results[0]["lng"])
-    except Exception:
-        pass
+    exact = await _find_by_name("lower(name) = lower(:name)", {"name": location_name})
+    if exact:
+        return exact
 
-    # Fallback to OpenStreetMap Nominatim
     osm_result = await geocode_location(location_name)
     if osm_result:
         return osm_result
 
-    return None
+    return await _find_by_name("name ILIKE :pattern", {"pattern": _like(location_name)})
+
+
+async def _find_by_name(condition: str, params: dict) -> tuple[float, float] | None:
+    try:
+        rows = await _fetch(
+            f"SELECT lat, lng FROM places_metadata WHERE {condition} ORDER BY length(name) LIMIT 1",
+            params,
+        )
+    except Exception:
+        return None
+    return (rows[0]["lat"], rows[0]["lng"]) if rows else None

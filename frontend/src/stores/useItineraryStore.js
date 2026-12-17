@@ -602,7 +602,7 @@ const useItineraryStore = create(
           }
 
           const { getSmartPlan } = await import("../apis/aiService");
-          const response = await getSmartPlan(currentItinerary.id, userId, options);
+          const response = await getSmartPlan(currentItinerary.id, options);
 
           if (response?.plan) {
             set({

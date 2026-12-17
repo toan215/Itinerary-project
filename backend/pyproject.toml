@@ -1,6 +1,6 @@
 [project]
 name = "localmate-backend-v2"
-version = "0.2.0"
+version = "0.3.0"
 description = "LocalMate Da Nang - Multi-Modal Contextual Agent API"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,17 +13,12 @@ dependencies = [
     "pydantic>=2.10.0",
     "pydantic-settings>=2.6.0",
     "supabase>=2.10.0",
-    "neo4j>=5.26.0",
     "google-genai>=1.0.0",
     "pgvector>=0.3.0",
     "python-dotenv>=1.0.0",
     "httpx>=0.28.0",
     "pyjwt>=2.9.0",
     "python-multipart>=0.0.9",
-    # Image embedding (SigLIP local)
-    "torch>=2.0.0",
-    "open_clip_torch>=2.24.0",
-    "pillow>=10.0.0",
 ]
 
 [project.optional-dependencies]

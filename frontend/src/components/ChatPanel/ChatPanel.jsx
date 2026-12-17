@@ -89,7 +89,7 @@ const ChatPanel = ({
         }
 
         // Fetch chat history from backend
-        const response = await getChatHistory(userId);
+        const response = userId ? await getChatHistory(userId) : null;
 
         // Backend returns: { user_id, sessions, current_session, message_count }
         // The backend may also return messages array if available
@@ -206,6 +206,11 @@ const ChatPanel = ({
   const handleSendMessage = async (messageText, imageFile = null) => {
     if (!messageText.trim() && !imageFile) return;
 
+    if (imageFile && !getCurrentUserId()) {
+      window.alert("Vui lòng đăng nhập để tìm địa điểm bằng ảnh.");
+      return;
+    }
+
     try {
       setIsSending(true);
 
@@ -225,7 +230,8 @@ const ChatPanel = ({
       if (imageFile) {
         try {
           console.log("📤 Uploading image to Supabase...");
-          const uploadResult = await uploadImage(imageFile, userId);
+          const uploadResult = await uploadImage(imageFile);
+          if (!uploadResult?.url) throw new Error(uploadResult?.detail);
           uploadedImageUrl = uploadResult.url;
           imageUrl = uploadedImageUrl; // Use Supabase URL for display
           console.log("✅ Image uploaded:", uploadResult);

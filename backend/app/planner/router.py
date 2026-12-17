@@ -1,7 +1,8 @@
 """Trip Planner Router - API endpoints for plan management."""
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
+from app.auth.dependencies import get_current_user_id
 from app.planner.models import (
     Plan,
     PlanItem,
@@ -27,7 +28,7 @@ router = APIRouter(prefix="/planner", tags=["Trip Planner"])
 )
 async def create_plan(
     request: CreatePlanRequest,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> CreatePlanResponse:
     """Create a new empty plan."""
     plan = planner_service.create_plan(user_id=user_id, name=request.name)
@@ -47,7 +48,7 @@ async def create_plan(
 )
 async def get_plan(
     plan_id: str,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> PlanResponse:
     """Get a plan by ID."""
     plan = planner_service.get_plan(user_id=user_id, plan_id=plan_id)
@@ -65,7 +66,7 @@ async def get_plan(
     description="Retrieves all plans for a user.",
 )
 async def get_user_plans(
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> list[Plan]:
     """Get all plans for a user."""
     return planner_service.get_user_plans(user_id)
@@ -80,7 +81,7 @@ async def get_user_plans(
 async def add_place(
     plan_id: str,
     request: AddPlaceRequest,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> PlanItem:
     """Add a place to the plan."""
     # Try to find existing plan or create default
@@ -110,7 +111,7 @@ async def add_place(
 async def remove_place(
     plan_id: str,
     item_id: str,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> dict:
     """Remove a place from the plan."""
     success = planner_service.remove_place(
@@ -134,7 +135,7 @@ async def remove_place(
 async def reorder_places(
     plan_id: str,
     request: ReorderRequest,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> PlanResponse:
     """Reorder places in the plan."""
     success = planner_service.reorder_places(
@@ -166,7 +167,7 @@ Minimizes total travel distance.
 )
 async def optimize_route(
     plan_id: str,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     start_index: int = Query(default=0, description="Index of starting place"),
 ) -> OptimizeResponse:
     """Optimize the route using TSP."""
@@ -219,7 +220,7 @@ async def replace_place(
     plan_id: str,
     item_id: str,
     request: ReplaceRequest,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> PlanItem:
     """Replace a place in the plan."""
     item = planner_service.replace_place(
@@ -242,7 +243,7 @@ async def replace_place(
 )
 async def delete_plan(
     plan_id: str,
-    user_id: str = Query(default="anonymous", description="User ID"),
+    user_id: str = Depends(get_current_user_id),
 ) -> dict:
     """Delete a plan."""
     success = planner_service.delete_plan(user_id=user_id, plan_id=plan_id)

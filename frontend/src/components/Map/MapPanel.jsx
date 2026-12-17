@@ -75,9 +75,9 @@ const MapPanel = () => {
   const destinations = aiPlaces.map((place) => ({
     id: place.place_id,
     name: place.name,
-    description: `${place.category || "Place"} - Rating: ${
-      place.rating || "N/A"
-    }`,
+    description: place.rating
+      ? `${place.category || "Place"} - Rating: ${place.rating}`
+      : place.category || "Place",
     location: {
       lat: place.lat,
       lng: place.lng,

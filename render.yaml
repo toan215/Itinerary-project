@@ -1,0 +1,32 @@
+# Render Blueprint: New > Blueprint, pick this repository, then fill in the values marked sync: false
+services:
+  - type: web
+    name: localmate-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      # Web origins allowed to call the API, comma separated
+      - key: CORS_ORIGINS
+        value: https://itinerary-project-sigma.vercel.app,http://localhost:5173

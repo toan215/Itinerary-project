@@ -33,6 +33,8 @@ const useAuthStore = create(
        * Clear user data on logout
        */
       logout: () => {
+        // The token is what the API trusts, so it has to go with the user
+        localStorage.removeItem("jwt_token");
         set({
           user: null,
           isAuthenticated: false,

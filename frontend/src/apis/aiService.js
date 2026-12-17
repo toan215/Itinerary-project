@@ -9,17 +9,15 @@ import { apiUrls } from "../utils/constants";
 /**
  * Upload image to Supabase Storage
  * @param {File} imageFile - Image file to upload
- * @param {string} [userId="anonymous"] - User ID for organizing uploads
  * @returns {Promise<Object>} Upload response with URL, path, size, content_type
  *
  * @example
- * const result = await uploadImage(file, "user_123");
+ * const result = await uploadImage(file);
  * console.log(result.url); // Supabase public URL
  */
-export const uploadImage = async (imageFile, userId = "anonymous") => {
+export const uploadImage = async (imageFile) => {
   const formData = new FormData();
   formData.append("file", imageFile);
-  formData.append("user_id", userId);
 
   return await apiHelper.postFormData(apiUrls.upload.image, formData);
 };
@@ -31,7 +29,7 @@ export const uploadImage = async (imageFile, userId = "anonymous") => {
  * @param {string} [messageData.userId="anonymous"] - User ID for session management
  * @param {string} [messageData.sessionId="default"] - Session ID for conversation history
  * @param {string} [messageData.provider="Google"] - LLM provider ("Google" or "MegaLLM")
- * @param {string} [messageData.model="gemini-3-flash-preview"] - Model name (uses default if not specified)
+ * @param {string} [messageData.model] - Model name (the server picks one if not specified)
  * @param {string} [messageData.imageUrl] - Optional image URL for visual search
  * @param {boolean} [messageData.reactMode=false] - Enable ReAct multi-step reasoning
  * @param {number} [messageData.maxSteps=5] - Maximum reasoning steps (1-10)
@@ -50,7 +48,7 @@ export const sendMessage = async (messageData) => {
     user_id: messageData.userId || "anonymous",
     session_id: messageData.sessionId || "default",
     provider: messageData.provider || "Google",
-    model: messageData.model || "gemini-3-flash-preview",
+    model: messageData.model,
     ...(messageData.imageUrl && { image_url: messageData.imageUrl }),
     react_mode: messageData.reactMode || false,
     max_steps: messageData.maxSteps || 5,
@@ -112,7 +110,7 @@ export const searchByImage = async (imageFile, limit = 10) => {
 };
 
 /**
- * Find nearby places using Neo4j spatial query
+ * Find nearby places
  * @param {number} lat - Latitude
  * @param {number} lng - Longitude
  * @param {Object} [options] - Additional options
@@ -143,20 +141,18 @@ export const findNearbyPlaces = async (lat, lng, options = {}) => {
 /**
  * Generate a smart itinerary plan using AI and social research
  * @param {string} itineraryId - ID of the itinerary to plan
- * @param {string} userId - ID of the user owning the itinerary
  * @param {Object} [options] - Generation options
  * @param {boolean} [options.includeSocialResearch=true] - Whether to include social media research
  * @param {string} [options.freshness="pw"] - Data freshness ("pw"=past week, "pm"=past month)
  * @returns {Promise<Object>} Generated smart plan
  */
-export const getSmartPlan = async (itineraryId, userId, options = {}) => {
+export const getSmartPlan = async (itineraryId, options = {}) => {
   const payload = {
     include_social_research: options.includeSocialResearch ?? true,
     freshness: options.freshness || "pw",
   };
 
-  const url = `${apiUrls.itinerary.getPlan(itineraryId)}?user_id=${userId}`;
-  return await apiHelper.post(url, payload);
+  return await apiHelper.post(apiUrls.itinerary.getPlan(itineraryId), payload);
 };
 
 export default {

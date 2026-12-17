@@ -1,19 +1,9 @@
-// Hardcoded test user for development/testing
-export const HARDCODED_TEST_USER = {
-  userId: "00000000-0000-0000-0000-000000000001", // Valid UUID format for test user
-  email: "testuser@localmate.com",
-  username: "testuser",
-  fullName: "Test User",
-  avatarUrl: "https://api.dicebear.com/7.x/avataaars/svg?seed=TestUser",
-  sessionId: "test-session-default",
-};
-
-export const googlClientId =
-  "261949591384-cvb3pf4lveqdkorql609mf95gia0pn0r.apps.googleusercontent.com";
+// OAuth client ID from Google Cloud Console; set it in frontend/.env and on Vercel
+export const googlClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 
 // Set VITE_API_URL in frontend/.env to use another backend, e.g. http://127.0.0.1:8000
 export const baseUrl = (
-  import.meta.env.VITE_API_URL || "https://cuong2004-localmate.hf.space"
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
 export const API_VERSION = "/api/v1";

@@ -39,12 +39,18 @@ export const getCurrentUserId = (userId) => {
 export const getCurrentSessionId = (sessionId) => {
   if (sessionId) return sessionId;
 
-  try {
-    return useAuthStore.getState().getSessionId();
-  } catch (error) {
-    console.warn("Failed to get session ID from auth store:", error);
-    return null;
+  const { getSessionId: storedSessionId, getUserId } = useAuthStore.getState();
+  if (storedSessionId()) return storedSessionId();
+  // Signed-in users keep one history across devices; the server knows who they are
+  if (getUserId()) return "default";
+
+  // Guests are told apart only by this random id, so it must not be guessable
+  let guestSessionId = localStorage.getItem("guest_session_id");
+  if (!guestSessionId) {
+    guestSessionId = crypto.randomUUID();
+    localStorage.setItem("guest_session_id", guestSessionId);
   }
+  return guestSessionId;
 };
 
 /**

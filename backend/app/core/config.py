@@ -16,11 +16,6 @@ class Settings(BaseSettings):
     supabase_service_role_key: str
     database_url: str
 
-    # Neo4j
-    neo4j_uri: str
-    neo4j_username: str
-    neo4j_password: str
-
     # Google AI
     google_api_key: str
     
@@ -32,13 +27,14 @@ class Settings(BaseSettings):
     megallm_api_key: str | None = None
     megallm_base_url: str = "https://ai.megallm.io/v1"
 
-    # Optional: CLIP for image embeddings
-    huggingface_api_key: str | None = None
-
     # Default model configs (can be overridden per request)
-    default_gemini_model: str = "gemini-2.0-flash"
+    default_gemini_model: str = "gemini-3.8-flash"
     default_megallm_model: str = "deepseek-ai/deepseek-v3.1-terminus"
-    embedding_model: str = "text-embedding-004"
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dimensions: int = 768
+
+    # Web origins allowed to call the API, comma separated
+    cors_origins: str = "http://localhost:5173"
 
     class Config:
         env_file = ".env"

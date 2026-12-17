@@ -1,18 +1,27 @@
-"""Visual RAG Tool - Image similarity search using local SigLIP embeddings.
+"""Visual search: Gemini describes the photo, then we search place text with that description.
 
-Schema: place_image_embeddings (place_id, embedding, image_url, metadata)
-        places_metadata (place_id, name, category, rating, raw_data)
-        
-Uses local SigLIP model (ViT-B-16-SigLIP) for generating 768-dim image embeddings.
+No photos of places are needed, and no image model runs on this server.
 """
 
 from dataclasses import dataclass
-from typing import Optional
+from urllib.parse import unquote, urlsplit
 
-from sqlalchemy import text
+import httpx
+from google import genai
+from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.shared.integrations.siglip_client import get_siglip_client
+from app.core.config import settings
+from app.mcp.tools.text_tool import retrieve_context_text
+
+client = genai.Client(api_key=settings.google_api_key)
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+PUBLIC_PATH = "/storage/v1/object/public/"
+DESCRIBE_PROMPT = (
+    "Describe the kind of place in this photo as a short search query in Vietnamese: "
+    "type of venue, setting, view and style. Reply with the query only, on one line."
+)
 
 
 @dataclass
@@ -22,10 +31,56 @@ class ImageSearchResult:
     place_id: str
     name: str
     category: str
-    rating: float
+    rating: float | None
     similarity: float
     matched_images: int = 1
     image_url: str = ""
+
+
+def is_allowed_image_url(url: str) -> bool:
+    """Only photos in our own public storage, so callers cannot make the server fetch anything else."""
+    parsed = urlsplit(url)
+    path = unquote(parsed.path)
+    return (
+        parsed.scheme == "https"
+        and parsed.netloc == urlsplit(settings.supabase_url).netloc
+        and path.startswith(PUBLIC_PATH)
+        and ".." not in path
+    )
+
+
+def image_mime_type(data: bytes) -> str | None:
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    return None
+
+
+async def fetch_image(url: str) -> bytes | None:
+    """Download from an address that already passed is_allowed_image_url. Redirects are not followed."""
+    async with httpx.AsyncClient(timeout=20.0) as http_client:
+        async with http_client.stream("GET", url) as response:
+            if response.status_code != 200:
+                return None
+            data = bytearray()
+            async for chunk in response.aiter_bytes():
+                data.extend(chunk)
+                if len(data) > MAX_IMAGE_BYTES:
+                    return None
+    return bytes(data)
+
+
+async def describe_image(image_bytes: bytes, mime_type: str) -> str:
+    response = await client.aio.models.generate_content(
+        model=settings.default_gemini_model,
+        contents=[types.Part.from_bytes(data=image_bytes, mime_type=mime_type), DESCRIBE_PROMPT],
+    )
+    return (response.text or "").strip()
 
 
 # Tool definition for agent
@@ -53,101 +108,42 @@ async def retrieve_similar_visuals(
     threshold: float = 0.2,
 ) -> list[ImageSearchResult]:
     """
-    Visual similarity search using local SigLIP embeddings.
-
-    Uses place_image_embeddings table with JOIN to places_metadata.
+    Find places matching a photo.
 
     Args:
         db: Database session
-        image_url: URL of the query image
+        image_url: URL of the query image, in our own storage
         image_bytes: Raw image bytes (alternative to URL)
         limit: Maximum results
         threshold: Minimum similarity threshold
 
     Returns:
-        List of places with visual similarity scores
+        List of places with similarity scores
     """
-    # Get SigLIP client (singleton)
-    siglip = get_siglip_client()
-    
-    # Generate image embedding using local model
-    if image_bytes:
-        image_embedding = siglip.embed_image_bytes(image_bytes)
-    elif image_url:
-        image_embedding = siglip.embed_image_url(image_url)
-    else:
+    if not image_bytes and image_url and is_allowed_image_url(image_url):
+        image_bytes = await fetch_image(image_url)
+    if not image_bytes:
         return []
 
-    if image_embedding is None:
+    mime_type = image_mime_type(image_bytes)
+    if not mime_type:
         return []
 
-    # Convert numpy array to PostgreSQL vector format
-    embedding_str = "[" + ",".join(str(x) for x in image_embedding.tolist()) + "]"
+    description = await describe_image(image_bytes, mime_type)
+    if not description:
+        return []
 
-    # Search with JOIN to places_metadata
-    sql = text(f"""
-        SELECT 
-            e.place_id,
-            e.image_url,
-            1 - (e.embedding <=> '{embedding_str}'::vector) as similarity,
-            m.name,
-            m.category,
-            m.rating
-        FROM place_image_embeddings e
-        JOIN places_metadata m ON e.place_id = m.place_id
-        WHERE 1 - (e.embedding <=> '{embedding_str}'::vector) > :threshold
-          AND m.name IS NOT NULL 
-          AND m.name != ''
-        ORDER BY e.embedding <=> '{embedding_str}'::vector
-        LIMIT 100
-    """)
+    matches = await retrieve_context_text(db, description, limit=limit, threshold=threshold)
 
-    results = await db.execute(sql, {
-        "threshold": threshold,
-    })
-
-    rows = results.fetchall()
-
-    # Aggregate by place (multiple images per place)
-    place_scores: dict = {}
-
-    for r in rows:
-        pid = r.place_id
-
-        if pid not in place_scores:
-            place_scores[pid] = {
-                'total_score': 0.0,
-                'count': 0,
-                'data': r,
-                'best_image': r.image_url,
-            }
-
-        place_scores[pid]['total_score'] += float(r.similarity)
-        place_scores[pid]['count'] += 1
-        
-        # Keep best matching image
-        if float(r.similarity) > place_scores[pid]['total_score'] / place_scores[pid]['count']:
-            place_scores[pid]['best_image'] = r.image_url
-
-    # Sort by average similarity
-    sorted_places = sorted(
-        place_scores.items(),
-        key=lambda x: x[1]['total_score'] / x[1]['count'],
-        reverse=True
-    )[:limit]
-
-    # Build results
     return [
         ImageSearchResult(
-            place_id=pid,
-            name=data['data'].name or '',
-            category=data['data'].category or '',
-            rating=float(data['data'].rating or 0),
-            similarity=round(data['total_score'] / data['count'], 4),
-            matched_images=data['count'],
-            image_url=data['best_image'] or '',
+            place_id=m.place_id,
+            name=m.name,
+            category=m.category,
+            rating=m.rating,
+            similarity=m.similarity,
         )
-        for pid, data in sorted_places
+        for m in matches
     ]
 
 

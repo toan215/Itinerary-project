@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
+from app.auth.dependencies import get_current_user_id
 from app.shared.db.session import get_db
 from app.itineraries import (
     Itinerary, ItineraryCreate, ItineraryUpdate, ItineraryResponse,
@@ -38,22 +39,12 @@ def validate_uuid(value: str, field_name: str = "ID") -> str:
 )
 async def create_itinerary(
     request: ItineraryCreate,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ItineraryResponse:
     """Create a new itinerary."""
     # Validate user_id is a valid UUID
     validate_uuid(user_id, "user_id")
-    
-    # Ensure profile exists (auto-create if needed for demo purposes)
-    await db.execute(
-        text("""
-            INSERT INTO profiles (id, full_name, role, locale)
-            VALUES (:user_id, 'Anonymous User', 'tourist', 'vi_VN')
-            ON CONFLICT (id) DO NOTHING
-        """),
-        {"user_id": user_id}
-    )
     
     result = await db.execute(
         text("""
@@ -99,7 +90,7 @@ async def create_itinerary(
     description="Returns all itineraries for a user.",
 )
 async def list_itineraries(
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> list[ItineraryListItem]:
     """List all itineraries for a user."""
@@ -142,7 +133,7 @@ async def list_itineraries(
 )
 async def get_itinerary(
     itinerary_id: str,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ItineraryResponse:
     """Get itinerary by ID with all stops."""
@@ -221,7 +212,7 @@ async def get_itinerary(
 async def update_itinerary(
     itinerary_id: str,
     updates: ItineraryUpdate,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ItineraryResponse:
     """Update itinerary."""
@@ -280,7 +271,7 @@ async def update_itinerary(
 )
 async def delete_itinerary(
     itinerary_id: str,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Delete itinerary."""
@@ -288,13 +279,7 @@ async def delete_itinerary(
     validate_uuid(user_id, "user_id")
     validate_uuid(itinerary_id, "itinerary_id")
     
-    # Delete stops first (cascade)
-    await db.execute(
-        text("DELETE FROM itinerary_stops WHERE itinerary_id = :id"),
-        {"id": itinerary_id}
-    )
-    
-    # Delete itinerary
+    # Stops are removed with it by the foreign key, only when the itinerary is the caller's
     result = await db.execute(
         text("DELETE FROM itineraries WHERE id = :id AND user_id = :user_id RETURNING id"),
         {"id": itinerary_id, "user_id": user_id}
@@ -318,7 +303,7 @@ async def delete_itinerary(
 async def add_stop(
     itinerary_id: str,
     request: StopCreate,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> StopResponse:
     """Add a stop to the itinerary."""
@@ -419,7 +404,7 @@ async def update_stop(
     itinerary_id: str,
     stop_id: str,
     updates: StopUpdate,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> StopResponse:
     """Update a stop."""
@@ -460,7 +445,7 @@ async def update_stop(
         params["notes"] = updates.notes
     if updates.tags is not None:
         update_fields.append("tags = :tags")
-        params["tags"] = updates.tags
+        params["tags"] = json.dumps(updates.tags)
     
     if not update_fields:
         raise HTTPException(status_code=400, detail="No fields to update")
@@ -504,7 +489,7 @@ async def update_stop(
 async def delete_stop(
     itinerary_id: str,
     stop_id: str,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Delete a stop."""
@@ -543,7 +528,7 @@ async def delete_stop(
 )
 async def optimize_itinerary_route(
     itinerary_id: str,
-    user_id: str = Query(..., description="User ID"),
+    user_id: str = Depends(get_current_user_id),
     start_day: int = Query(default=1, description="Day to optimize (1-indexed)"),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
