@@ -12,6 +12,7 @@ import HotelBookingWidget from "../BookingWidget/HotelBookingWidget";
 import { findNearbyPlaces } from "../../apis/aiService";
 import useGeolocation from "../../hooks/useGeolocation";
 import useAiPlacesStore from "../../stores/useAiPlacesStore";
+import { escapeHtml } from "../../utils/safeHtml";
 
 // Fix for default marker icons in Leaflet with Webpack
 delete L.Icon.Default.prototype._getIconUrl;
@@ -49,7 +50,7 @@ const createDestinationIcon = (destination, isAiPlace = false) => {
         <div class="relative flex flex-col items-center">
           <div class="${bgColor} text-white p-2 rounded-lg shadow-lg flex items-center gap-2 hover:scale-110 transition-transform">
             <span class="material-symbols-outlined text-[18px]">temple_buddhist</span>
-            <span class="font-bold text-sm whitespace-nowrap">${destination.name}</span>
+            <span class="font-bold text-sm whitespace-nowrap">${escapeHtml(destination.name)}</span>
           </div>
           <!-- Triangle pointer below the box -->
           <div class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[8px] ${borderColor} -mt-[1px]"></div>

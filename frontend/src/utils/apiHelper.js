@@ -1,6 +1,6 @@
 import axios from "axios";
 import { baseUrl } from "./constants";
-import { formatErrorResponse } from "./utils";
+import { toApiError } from "./apiError";
 import useAuthStore from "../stores/useAuthStore";
 
 const api = axios.create({
@@ -24,64 +24,40 @@ api.interceptors.response.use(
     if (error.response?.status === 401 && localStorage.getItem("jwt_token")) {
       useAuthStore.getState().logout();
     }
-    return Promise.reject(error);
+    return Promise.reject(toApiError(error));
   }
 );
 
+// Every method resolves with the response body and throws on failure, so a
+// failed call can never be mistaken for data.
 const apiHelper = {
-  get: async (url, params = {}) => {
-    try {
-      const response = await api.get(url, { params });
-      return response.data;
-    } catch (error) {
-      return formatErrorResponse(error);
-    }
-  },
+  get: async (url, params = {}) => (await api.get(url, { params })).data,
 
-  post: async (url, data = {}, config = {}) => {
-    try {
-      const response = await api.post(url, data, {
+  post: async (url, data = {}, config = {}) =>
+    (
+      await api.post(url, data, {
         ...config,
         headers: { "Content-Type": "application/json", ...config.headers },
-      });
-      return response.data;
-    } catch (error) {
-      return formatErrorResponse(error);
-    }
-  },
+      })
+    ).data,
 
-  postFormData: async (url, formData, config = {}) => {
-    try {
-      const response = await api.post(url, formData, {
+  postFormData: async (url, formData, config = {}) =>
+    (
+      await api.post(url, formData, {
         ...config,
         headers: { "Content-Type": "multipart/form-data", ...config.headers },
-      });
-      return response.data;
-    } catch (error) {
-      return formatErrorResponse(error);
-    }
-  },
+      })
+    ).data,
 
-  put: async (url, data = {}, config = {}) => {
-    try {
-      const response = await api.put(url, data, {
+  put: async (url, data = {}, config = {}) =>
+    (
+      await api.put(url, data, {
         ...config,
         headers: { "Content-Type": "application/json", ...config.headers },
-      });
-      return response.data;
-    } catch (error) {
-      return formatErrorResponse(error);
-    }
-  },
+      })
+    ).data,
 
-  delete: async (url, config = {}) => {
-    try {
-      const response = await api.delete(url, { ...config });
-      return response.data;
-    } catch (error) {
-      return formatErrorResponse(error);
-    }
-  },
+  delete: async (url, config = {}) => (await api.delete(url, { ...config })).data,
 };
 
 export default apiHelper;

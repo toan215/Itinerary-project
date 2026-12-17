@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Group, Box, Avatar, Text, Paper, Image, Modal } from "@mantine/core";
 import InfoCard from "../InfoCard/InfoCard";
+import { splitBold } from "../../utils/safeHtml";
 
 const ChatMessage = ({ message }) => {
   const [imageModalOpened, setImageModalOpened] = useState(false);
@@ -239,15 +240,11 @@ const ChatMessage = ({ message }) => {
                   </Box>
                 </Box>
               ) : (
-                <Text
-                  size="sm"
-                  style={{ lineHeight: 1.6 }}
-                  dangerouslySetInnerHTML={{
-                    __html: message.content
-                      .replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>")
-                      .replace(/\n/g, "<br />"),
-                  }}
-                />
+                <Text size="sm" style={{ lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+                  {splitBold(message.content).map((part, index) =>
+                    part.bold ? <strong key={index}>{part.text}</strong> : part.text
+                  )}
+                </Text>
               )}
 
               {/* Workflow/Tools info if available */}

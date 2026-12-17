@@ -372,7 +372,11 @@ async def chat(
             image_url=request.image_url,
             history=history,
         )
-        
+
+        # The agent has logged the raw error; do not pass it off as an answer
+        if agent_state.error:
+            raise HTTPException(status_code=502, detail="The AI service is unavailable")
+
         # Convert state to workflow
         workflow = agent.to_workflow(agent_state)
         workflow_data = workflow.to_dict()

@@ -13,6 +13,7 @@ import {
   Divider,
 } from "@mantine/core";
 import { IconBrain, IconTrash, IconSparkles } from "@tabler/icons-react";
+import { notifications } from "@mantine/notifications";
 import ChatMessage from "../../components/ChatMessage/ChatMessage";
 import DateSeparator from "../DateSeparator/DateSeparator";
 import MessageComposer from "../MessageComposer/MessageComposer";
@@ -36,7 +37,6 @@ const ChatPanel = ({
   const [messages, setMessages] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
-  const [error, setError] = useState(null);
   const [reactMode, setReactMode] = useState(false);
   const scrollAreaRef = useRef(null);
   const viewport = useRef(null);
@@ -75,7 +75,6 @@ const ChatPanel = ({
     const fetchChatHistory = async () => {
       try {
         setIsLoading(true);
-        setError(null);
 
         // Try to load from localStorage first for instant display
         const cachedMessages = loadFromLocalStorage();
@@ -133,7 +132,12 @@ const ChatPanel = ({
         }
       } catch (error) {
         console.error("Error fetching chat history:", error);
-        setError(error.message);
+        notifications.show({
+          id: "chat-history-error",
+          title: "Không tải được lịch sử trò chuyện",
+          message: error.message,
+          color: "red",
+        });
 
         // Fall back to localStorage if backend fails
         const cachedMessages = loadFromLocalStorage();
@@ -194,6 +198,11 @@ const ChatPanel = ({
       console.log("🗑️ Cleared chat history and localStorage");
     } catch (error) {
       console.error("Error clearing conversation:", error);
+      notifications.show({
+        title: "Chưa xoá được cuộc trò chuyện",
+        message: error.message,
+        color: "red",
+      });
     }
   };
 
@@ -225,19 +234,20 @@ const ChatPanel = ({
       // Add user message to UI immediately (optimistic update)
       let imageUrl = null;
       let uploadedImageUrl = null;
+      let uploadError = null;
 
       // If there's an image, upload to Supabase first
       if (imageFile) {
         try {
           console.log("📤 Uploading image to Supabase...");
           const uploadResult = await uploadImage(imageFile);
-          if (!uploadResult?.url) throw new Error(uploadResult?.detail);
           uploadedImageUrl = uploadResult.url;
           imageUrl = uploadedImageUrl; // Use Supabase URL for display
           console.log("✅ Image uploaded:", uploadResult);
         } catch (error) {
           console.error("❌ Image upload failed:", error);
-          // Fallback to base64 for preview if upload fails
+          uploadError = error;
+          // Keep a local preview so the user sees which photo failed
           imageUrl = await fileToBase64(imageFile);
         }
       }
@@ -255,6 +265,9 @@ const ChatPanel = ({
         return updated;
       });
 
+      // Without the uploaded image the AI would answer a different question
+      if (uploadError) throw uploadError;
+
       // Add loading message
       const loadingMessage = {
         id: `loading-${Date.now()}`,
@@ -269,19 +282,14 @@ const ChatPanel = ({
 
       // If there's an image, handle image search with Supabase URL
       if (imageFile && uploadedImageUrl) {
-        try {
-          // Send with Supabase image URL
-          response = await sendMessage({
-            message: messageText || "Tìm địa điểm tương tự ảnh này",
-            userId,
-            sessionId,
-            reactMode: reactMode,
-            imageUrl: uploadedImageUrl, // Use Supabase URL
-          });
-        } catch (error) {
-          console.error("Image search error:", error);
-          throw error;
-        }
+        // Send with Supabase image URL
+        response = await sendMessage({
+          message: messageText || "Tìm địa điểm tương tự ảnh này",
+          userId,
+          sessionId,
+          reactMode: reactMode,
+          imageUrl: uploadedImageUrl, // Use Supabase URL
+        });
       } else {
         // Regular text message
         response = await sendMessage({
@@ -336,12 +344,12 @@ const ChatPanel = ({
       const errorMessage = {
         id: `error-${Date.now()}`,
         type: "system",
-        content: `Error: ${error.message}`,
+        content: error.message,
         timestamp: new Date().toISOString(),
         isError: true,
       };
       setMessages((prev) => {
-        const updated = [...prev, errorMessage];
+        const updated = [...prev.filter((msg) => !msg.isLoading), errorMessage];
         saveToLocalStorage(updated);
         return updated;
       });
@@ -428,12 +436,6 @@ const ChatPanel = ({
                 Loading chat history...
               </Text>
             </Stack>
-          </Center>
-        ) : error ? (
-          <Center h="100%">
-            <Text size="sm" c="red">
-              Error loading chat: {error}
-            </Text>
           </Center>
         ) : messages.length === 0 ? (
           <Center h="100%">

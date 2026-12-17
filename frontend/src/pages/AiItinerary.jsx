@@ -119,6 +119,13 @@ const AiItinerary = () => {
           });
         }
       } catch (err) {
+        if (err.status === 401) {
+          // Guests have no saved trip: show the empty state, not a failure
+          setCurrentItineraryId(null);
+          setItinerary([]);
+          setItineraryMetadata({ title: "No Itinerary", dateRange: "", duration: "0 days" });
+          return;
+        }
         setError(err.message);
       }
     };

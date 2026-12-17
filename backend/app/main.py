@@ -4,10 +4,13 @@ LocalMate Da Nang V2 - Multi-Modal Contextual Agent API.
 FastAPI application entry point with /chat endpoint for testing.
 """
 
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from google.genai.errors import APIError
 from sqlalchemy import text
 
 from app.api.router import router as api_router
@@ -17,6 +20,8 @@ from app.itineraries.router import router as itineraries_router
 from app.auth.router import router as auth_router
 from app.shared.db.session import engine
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -52,6 +57,24 @@ Intelligent travel assistant for Da Nang with 3 MCP tools + Trip Planner:
     version="0.3.0",
     lifespan=lifespan,
 )
+
+@app.exception_handler(APIError)
+async def ai_provider_error(request: Request, exc: APIError) -> JSONResponse:
+    """Gemini refused or failed: its message stays in the log, not in the response."""
+    logger.error("AI provider error on %s: %s", request.url.path, exc)
+    return JSONResponse(status_code=502, content={"detail": "The AI service is unavailable"})
+
+
+# Added before CORS so it sits inside it: a crash response still carries CORS headers
+# and the browser can read it instead of reporting a network failure.
+@app.middleware("http")
+async def unhandled_errors(request: Request, call_next):
+    try:
+        return await call_next(request)
+    except Exception:
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
 
 # CORS middleware - only the web origins we list
 app.add_middleware(

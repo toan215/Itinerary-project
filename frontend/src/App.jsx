@@ -1,5 +1,6 @@
 import { MantineProvider } from "@mantine/core";
 import { ModalsProvider } from "@mantine/modals";
+import { Notifications } from "@mantine/notifications";
 import { useRoutes, useLocation } from "react-router-dom";
 import React, { useEffect } from "react";
 import { AnimatePresence } from "framer-motion";
@@ -30,6 +31,7 @@ function App() {
 
   return (
     <MantineProvider>
+      <Notifications />
       <ModalsProvider>
         <AnimatePresence mode="wait">
           {element && React.cloneElement(element, { key: location.pathname })}

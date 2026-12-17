@@ -104,15 +104,12 @@ const PlaceCard = ({ place, onAddToPlan, isAdded = false }) => {
       let itineraryId = null;
 
       // Step 1: Check if user already has an itinerary
-      try {
-        const existingItineraries = await fetchUserItinerariesAPI();
+      // A failure here must stop the flow: treating it as "no trip yet" would create a duplicate
+      const existingItineraries = await fetchUserItinerariesAPI();
 
-        if (existingItineraries && existingItineraries.length > 0) {
-          itineraryId = existingItineraries[0].id;
-          console.log("✅ Using existing itinerary:", itineraryId);
-        }
-      } catch (error) {
-        console.log("No existing itinerary found, will create new one");
+      if (existingItineraries.length > 0) {
+        itineraryId = existingItineraries[0].id;
+        console.log("✅ Using existing itinerary:", itineraryId);
       }
 
       // Step 2: If no itinerary exists, create one
@@ -200,20 +197,9 @@ const PlaceCard = ({ place, onAddToPlan, isAdded = false }) => {
     } catch (error) {
       console.error("❌ Error adding to itinerary:", error);
 
-      let errorMessage = "Failed to add place to itinerary";
-      if (Array.isArray(error.response?.data?.detail)) {
-        errorMessage = error.response.data.detail
-          .map((err) => err.msg || err.message || JSON.stringify(err))
-          .join(", ");
-      } else if (error.response?.data?.detail) {
-        errorMessage = error.response.data.detail;
-      } else if (error.message) {
-        errorMessage = error.message;
-      }
-
       notifications.show({
         title: "Error",
-        message: errorMessage,
+        message: error.message || "Failed to add place to itinerary",
         color: "red",
       });
     } finally {
