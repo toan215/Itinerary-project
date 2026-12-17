@@ -11,8 +11,10 @@ export const HARDCODED_TEST_USER = {
 export const googlClientId =
   "261949591384-cvb3pf4lveqdkorql609mf95gia0pn0r.apps.googleusercontent.com";
 
-export const baseUrl = "https://cuong2004-localmate.hf.space";
-// export const baseUrl = "http://127.0.0.1:8000/";
+// Set VITE_API_URL in frontend/.env to use another backend, e.g. http://127.0.0.1:8000
+export const baseUrl = (
+  import.meta.env.VITE_API_URL || "https://cuong2004-localmate.hf.space"
+).replace(/\/+$/, "");
 
 export const API_VERSION = "/api/v1";
 
