@@ -19,4 +19,3 @@ export { default as StartLocationCard } from "./StartLocationCard";
 
 // Utilities and Constants
 export * from "./constants";
-export * from "./mapUtils";

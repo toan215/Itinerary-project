@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Box, Stack, ActionIcon, Loader, Center } from "@mantine/core";
-import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
-import L from "leaflet";
-import "leaflet/dist/leaflet.css";
+import { Marker, Popup } from "@vis.gl/react-maplibre";
+import BaseMap from "./BaseMap";
 import { IconCurrentLocation } from "@tabler/icons-react";
 import ContextualToolbar from "../ContextualToolbar/ContextualToolbar";
 import TripBadge from "../TripBadge/TripBadge";
@@ -12,62 +11,14 @@ import HotelBookingWidget from "../BookingWidget/HotelBookingWidget";
 import { findNearbyPlaces } from "../../apis/aiService";
 import useGeolocation from "../../hooks/useGeolocation";
 import useAiPlacesStore from "../../stores/useAiPlacesStore";
-import { escapeHtml } from "../../utils/safeHtml";
-
-// Fix for default marker icons in Leaflet with Webpack
-delete L.Icon.Default.prototype._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png",
-  iconUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png",
-  shadowUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
-});
-
-// Custom marker icons
-const userIcon = new L.DivIcon({
-  className: "custom-marker",
-  html: `
-    <div class="flex flex-col items-center gap-1" style="transform: translate(-50%, -8px);">
-      <div class="size-4 rounded-full bg-blue-500 border-2 border-white shadow-lg animate-pulse"></div>
-      <div class="bg-white px-2 py-1 rounded-md text-xs font-bold shadow-md whitespace-nowrap">You</div>
-    </div>
-  `,
-  iconSize: null, // Let CSS control size
-  iconAnchor: [0, 0], // Anchor at the map coordinates (which we align to center of dot via CSS)
-});
-
-const createDestinationIcon = (destination, isAiPlace = false) => {
-  // Use purple color for AI-suggested places, black for regular
-  const bgColor = isAiPlace ? "bg-purple-600" : "bg-black";
-  const borderColor = isAiPlace ? "border-t-purple-600" : "border-t-black";
-
-  return new L.DivIcon({
-    className: "custom-marker",
-    html: `
-      <div class="flex flex-col items-center" style="transform: translate(-50%, -100%);">
-        <div class="relative flex flex-col items-center">
-          <div class="${bgColor} text-white p-2 rounded-lg shadow-lg flex items-center gap-2 hover:scale-110 transition-transform">
-            <span class="material-symbols-outlined text-[18px]">temple_buddhist</span>
-            <span class="font-bold text-sm whitespace-nowrap">${escapeHtml(destination.name)}</span>
-          </div>
-          <!-- Triangle pointer below the box -->
-          <div class="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[8px] ${borderColor} -mt-[1px]"></div>
-        </div>
-      </div>
-    `,
-    iconSize: null, // Dynamic size based on text
-    iconAnchor: [0, 0], // Anchor at the map coordinates (bottom tip of triangle due to translate -100%)
-  });
-};
+import { stopPosition } from "../../utils/route";
 
 const MapPanel = () => {
   const [activeTab, setActiveTab] = useState(1);
   const [selectedDestination, setSelectedDestination] = useState(null);
-  const center = [16.060793, 108.216996]; // Da Nang center
+  const [popupId, setPopupId] = useState(null); // "user", a place id, or null
   const { location: userLocation, error: locationError } = useGeolocation();
-  const [mapInstance, setMapInstance] = useState(null);
+  const [map, setMap] = useState(null);
 
   // Get AI places from store (shared with ChatPanel)
   const { aiPlaces } = useAiPlacesStore();
@@ -90,23 +41,33 @@ const MapPanel = () => {
     address: place.address,
   }));
 
-  const handleMarkerClick = (destination) => {
+  const handleMarkerClick = (event, destination) => {
+    // Otherwise the map's own click closes the popup we are opening.
+    event.originalEvent.stopPropagation();
     setSelectedDestination(destination);
+    setPopupId(destination.id);
+
+    // Keep the popup clear of the toolbar that floats over the top of the map.
+    const { lat, lng } = stopPosition(destination);
+    const { y } = map.project([lng, lat]);
+    if (y < 270) map.panBy([0, y - 270], { duration: 300 });
   };
+
+  const hasUser = userLocation.loaded && Boolean(userLocation.coordinates.lat);
+  const placed = destinations.filter((destination) => stopPosition(destination));
+  const popupPlace = placed.find((destination) => destination.id === popupId);
 
   const handleCloseCards = () => {
     setSelectedDestination(null);
   };
 
   const handleLocateMe = () => {
-    if (userLocation.loaded && userLocation.coordinates.lat && mapInstance) {
-      mapInstance.flyTo(
-        [userLocation.coordinates.lat, userLocation.coordinates.lng],
-        14,
-        {
-          duration: 1.5,
-        }
-      );
+    if (hasUser && map) {
+      map.flyTo({
+        center: [userLocation.coordinates.lng, userLocation.coordinates.lat],
+        zoom: 14,
+        duration: 1500,
+      });
     } else {
       console.warn("Location not ready or map not initialized");
     }
@@ -176,87 +137,102 @@ const MapPanel = () => {
 
       {/* Map Container */}
       <Box w="100%" h="100%" style={{ position: "relative" }}>
-        <MapContainer
-          center={center}
-          zoom={16}
-          className="w-full h-full"
-          zoomControl={true}
-          scrollWheelZoom={true}
-          ref={setMapInstance}
+        <BaseMap
+          initialViewState={{ longitude: 108.216996, latitude: 16.060793, zoom: 15.5 }}
+          onReady={setMap}
+          onClick={() => setPopupId(null)}
         >
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-
           {/* User Location Marker - Only real location */}
-          {userLocation.loaded && userLocation.coordinates.lat ? (
+          {hasUser && (
             <Marker
-              position={[
-                userLocation.coordinates.lat,
-                userLocation.coordinates.lng,
-              ]}
-              icon={userIcon}
+              longitude={userLocation.coordinates.lng}
+              latitude={userLocation.coordinates.lat}
+              anchor="top"
+              offset={[0, -8]}
+              onClick={(event) => {
+                event.originalEvent.stopPropagation();
+                setPopupId("user");
+              }}
             >
-              <Popup>
-                <h3 className="font-bold">Vị trí của bạn</h3>
-              </Popup>
+              <div className="flex flex-col items-center gap-1 cursor-pointer">
+                <div className="size-4 rounded-full bg-blue-500 border-2 border-white shadow-sm"></div>
+                <div className="bg-white px-2 py-1 rounded-md text-xs font-bold shadow-sm whitespace-nowrap">You</div>
+              </div>
             </Marker>
-          ) : locationError ? (
-            // Show error state in console
-            <>{console.warn("Location error:", locationError)}</>
-          ) : (
-            // Show loading state in console
-            <>{console.log("⏳ Đang tải vị trí của bạn...")}</>
           )}
 
           {/* AI-suggested Place Markers */}
-          {destinations.map((destination) => (
+          {placed.map((destination) => (
             <Marker
               key={destination.id}
-              position={[destination.location.lat, destination.location.lng]}
-              icon={createDestinationIcon(destination, true)}
-              eventHandlers={{
-                click: () => handleMarkerClick(destination),
-              }}
+              longitude={stopPosition(destination).lng}
+              latitude={stopPosition(destination).lat}
+              anchor="bottom"
+              onClick={(event) => handleMarkerClick(event, destination)}
             >
-              <Popup>
-                <div className="p-2">
-                  <h3 className="font-bold">{destination.name}</h3>
-                  <p className="text-sm text-slate-600">
-                    {destination.description}
-                  </p>
-                  {destination.rating && (
-                    <p className="text-xs text-slate-500 mt-1">
-                      ⭐ {destination.rating}
-                    </p>
-                  )}
-                  {destination.distance_km && (
-                    <p className="text-xs text-slate-500 mt-1">
-                      {destination.distance_km.toFixed(2)} km away
-                    </p>
-                  )}
+              <div className="flex flex-col items-center cursor-pointer">
+                <div className="bg-purple-600 text-white p-2 rounded-lg shadow-md flex items-center gap-2">
+                  <span className="material-symbols-outlined text-[18px]">temple_buddhist</span>
+                  <span className="font-bold text-sm whitespace-nowrap">{destination.name}</span>
                 </div>
-              </Popup>
+                <div className="w-0 h-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[8px] border-t-purple-600 -mt-px"></div>
+              </div>
             </Marker>
           ))}
-        </MapContainer>
+
+          {popupId === "user" && hasUser && (
+            <Popup
+              longitude={userLocation.coordinates.lng}
+              latitude={userLocation.coordinates.lat}
+              offset={16}
+              closeOnClick={false}
+              onClose={() => setPopupId(null)}
+            >
+              <h3 className="font-bold">Vị trí của bạn</h3>
+            </Popup>
+          )}
+
+          {popupPlace && (
+            <Popup
+              key={popupPlace.id}
+              longitude={stopPosition(popupPlace).lng}
+              latitude={stopPosition(popupPlace).lat}
+              anchor="bottom"
+              offset={48}
+              closeOnClick={false}
+              onClose={() => setPopupId(null)}
+            >
+              <div className="p-2">
+                <h3 className="font-bold">{popupPlace.name}</h3>
+                <p className="text-sm text-slate-600">{popupPlace.description}</p>
+                {popupPlace.rating && (
+                  <p className="text-xs text-slate-500 mt-1">⭐ {popupPlace.rating}</p>
+                )}
+                {popupPlace.distance_km && (
+                  <p className="text-xs text-slate-500 mt-1">
+                    {popupPlace.distance_km.toFixed(2)} km away
+                  </p>
+                )}
+              </div>
+            </Popup>
+          )}
+        </BaseMap>
 
         {/* Locate Me Button */}
         <ActionIcon
-          variant="filled"
-          color="white"
+          variant="default"
           size="xl"
           radius="xl"
           style={{
             position: "absolute",
-            bottom: selectedDestination ? "240px" : "1.5rem",
+            bottom: selectedDestination ? "240px" : "3rem",
             right: "1.5rem",
             zIndex: 1000,
             boxShadow: "var(--mantine-shadow-md)",
             color: "var(--mantine-color-dark-4)",
             transition: "bottom 0.3s ease",
           }}
+          aria-label="Show my location"
           onClick={handleLocateMe}
           loading={!userLocation.loaded}
         >

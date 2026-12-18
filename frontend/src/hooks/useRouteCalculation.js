@@ -1,63 +1,38 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { getRoute } from "../apis/graphhopper";
 import useItineraryStore from "../stores/useItineraryStore";
+import { toWaypoints } from "../utils/route";
 
 /**
- * Custom hook for automatic route recalculation
- * Triggers when stops change for a specific day
- * @param {number} dayIndex - Index of the day to calculate route for
- * @returns {Object} Route calculation state
+ * Recalculates a day's route when the coordinates of its stops change.
+ * @param {number} dayIndex - Index of the day
+ * @param {Array} stops - Stops to route through, in order
+ * @returns {{routeData: Object|null}} The route, or null with fewer than 2 located stops
  */
-const useRouteCalculation = (dayIndex) => {
-  const { itineraryItems, updateRouteData, getRouteData } = useItineraryStore();
-  const timeoutRef = useRef(null);
+const useRouteCalculation = (dayIndex, stops) => {
+  const updateRouteData = useItineraryStore((state) => state.updateRouteData);
+  const routeData = useItineraryStore((state) => state.routeCache[dayIndex]?.data ?? null);
+  // A string, so a new array with the same places does not fetch again.
+  const key = JSON.stringify(toWaypoints(stops));
 
   useEffect(() => {
-    // Clear any pending calculations
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-    }
+    const waypoints = JSON.parse(key);
+    if (waypoints.length < 2) return undefined;
 
-    const day = itineraryItems[dayIndex];
-    if (!day || !day.stops || day.stops.length < 2) {
-      return;
-    }
-
-    // Debounce route calculation by 500ms
-    timeoutRef.current = setTimeout(async () => {
-      try {
-        // Extract waypoints (locations) from stops
-        const waypoints = day.stops
-          .filter((stop) => stop.location || stop.destination?.location)
-          .map((stop) => stop.location || stop.destination.location);
-
-        if (waypoints.length < 2) {
-          return;
-        }
-
-        // Call GraphHopper API
-        const routeData = await getRoute(waypoints);
-
-        if (routeData) {
-          // Store in Zustand for caching
-          updateRouteData(dayIndex, routeData);
-        }
-      } catch (error) {
-        console.error("Route calculation error:", error);
-      }
+    let cancelled = false;
+    const timeout = setTimeout(async () => {
+      const route = await getRoute(waypoints);
+      // Also store null, so a failed request never leaves the previous route up.
+      if (!cancelled) updateRouteData(dayIndex, route);
     }, 500);
 
-    // Cleanup on unmount or dependency change
     return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
+      cancelled = true;
+      clearTimeout(timeout);
     };
-  }, [itineraryItems, dayIndex, updateRouteData]);
+  }, [key, dayIndex, updateRouteData]);
 
-  return {
-    routeData: getRouteData(dayIndex),
-  };
+  return { routeData: JSON.parse(key).length < 2 ? null : routeData };
 };
 
 export default useRouteCalculation;

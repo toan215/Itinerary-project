@@ -13,6 +13,7 @@ import {
   fetchItineraryStopsAPI,
 } from "../apis/stopService";
 import useAuthStore from "./useAuthStore";
+import { optimizeOrder } from "../utils/route";
 
 /**
  * Zustand Store for Itinerary Management
@@ -497,9 +498,10 @@ const useItineraryStore = create(
       },
 
       /**
-       * Optimize route using GraphHopper Optimization API
+       * Reorder the plan into a short path that starts at its first place.
+       * Runs in the browser; distances are straight lines.
        */
-      optimizeRoute: async () => {
+      optimizeRoute: () => {
         const { plan } = get();
 
         if (plan.items.length < 2) {
@@ -507,63 +509,21 @@ const useItineraryStore = create(
           return;
         }
 
+        const { order, distance } = optimizeOrder(plan.items);
+
         set({
-          plan: { ...plan, isOptimizing: true },
-        });
-
-        try {
-          const { optimizeRouteSimple } = await import("../apis/graphhopper");
-
-          // Prepare waypoints for optimization
-          const waypoints = plan.items.map((item) => ({
-            id: item.itemId,
-            name: item.name,
-            lat: item.lat,
-            lng: item.lng,
-          }));
-
-          // Call GraphHopper optimization
-          const result = await optimizeRouteSimple(waypoints, "car");
-
-          if (result && result.order) {
-            // Reorder items based on optimized order
-            const optimizedItems = result.order.map((index) => ({
+          plan: {
+            ...plan,
+            items: order.map((index, position) => ({
               ...plan.items[index],
-              order: result.order.indexOf(index),
-            }));
-
-            set({
-              plan: {
-                ...plan,
-                items: optimizedItems,
-                isOptimized: true,
-                isOptimizing: false,
-                totalDistanceKm: (result.distance / 1000).toFixed(2), // Convert meters to km
-                estimatedDurationMin: Math.round(
-                  (result.distance / 1000 / 40) * 60
-                ), // Estimate: 40km/h avg speed
-              },
-            });
-          } else {
-            // Fallback if optimization fails
-            set({
-              plan: {
-                ...plan,
-                isOptimized: false,
-                isOptimizing: false,
-              },
-            });
-          }
-        } catch (error) {
-          console.error("Optimization error:", error);
-          set({
-            plan: {
-              ...plan,
-              isOptimized: false,
-              isOptimizing: false,
-            },
-          });
-        }
+              order: position,
+            })),
+            isOptimized: true,
+            isOptimizing: false,
+            totalDistanceKm: (distance / 1000).toFixed(2),
+            estimatedDurationMin: Math.round((distance / 1000 / 40) * 60), // at 40 km/h
+          },
+        });
       },
 
       /**
