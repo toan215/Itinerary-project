@@ -79,3 +79,7 @@ temp/
 
 # Git submodules (keep .gitmodules tracked)
 # If you need to ignore specific submodule contents, add them here
+
+# Private notes, kept off GitHub
+docs/blog/
+QA_REPORT_*.md
