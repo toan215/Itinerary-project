@@ -33,9 +33,9 @@ Copy-Item .env.example .env   # chỉ lần đầu, khi chưa có .env
 npm run dev
 ```
 
-Frontend gọi API theo `VITE_API_URL` trong `frontend/.env`. Để trống thì gọi `http://127.0.0.1:8000`.
+Frontend gọi API theo `VITE_API_URL` trong `frontend/.env`. Để trống thì `npm run dev` gọi `http://127.0.0.1:8000`, còn bản build gọi backend trên cùng tên miền.
 
 ## Deploy
 
-- **Frontend (Vercel):** Root Directory là `frontend`; đặt `VITE_API_URL` và `VITE_GOOGLE_CLIENT_ID`.
-- **Backend (Vercel) và dữ liệu (Supabase):** xem [backend/DEPLOYMENT.md](backend/DEPLOYMENT.md).
+Frontend và backend chạy chung một project Vercel ([vercel.json](vercel.json)), dữ liệu ở Supabase.
+Xem [backend/DEPLOYMENT.md](backend/DEPLOYMENT.md).

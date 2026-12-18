@@ -1,10 +1,10 @@
+import { resolveBaseUrl } from "./apiBase";
+
 // OAuth client ID from Google Cloud Console; set it in frontend/.env and on Vercel
 export const googlClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 
 // Set VITE_API_URL in frontend/.env to use another backend, e.g. http://127.0.0.1:8000
-export const baseUrl = (
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
+export const baseUrl = resolveBaseUrl(import.meta.env);
 
 export const API_VERSION = "/api/v1";
 

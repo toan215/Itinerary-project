@@ -1,6 +1,9 @@
 """Settings the backend needs to run as a Vercel function."""
 
+import json
+import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
 from fastapi.testclient import TestClient
@@ -41,3 +44,21 @@ def test_image_larger_than_vercel_accepts_is_refused_with_a_reason():
 
     assert response.status_code == 400
     assert "4MB" in response.json()["detail"]
+
+
+def test_every_api_path_is_routed_to_the_backend_service():
+    """A path no rewrite sends to the backend would be answered by the frontend."""
+    config = json.loads((Path(__file__).parents[2] / "vercel.json").read_text("utf-8"))
+
+    def service_for(path):
+        return next(
+            rule["destination"]["service"]
+            for rule in config["rewrites"]
+            if re.fullmatch(rule["source"], path)
+        )
+
+    paths = [re.sub(r"\{[^}]+\}", "x", p) for p in app.openapi()["paths"] if p != "/"]
+
+    assert paths
+    assert [p for p in paths if service_for(p) != "backend"] == []
+    assert service_for("/my-trips") == "frontend"

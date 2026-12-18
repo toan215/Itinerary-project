@@ -1,11 +1,11 @@
 # Triển khai LocalMate
 
-Frontend và backend đều chạy trên **Vercel** (hai project riêng), dữ liệu ở **Supabase**.
+Frontend và backend chạy chung **một project Vercel**, dữ liệu ở **Supabase**.
 Không commit khoá hay mật khẩu vào git.
 
 ## 1. Supabase
 
-1. Tạo project (gói free), chọn vùng Singapore.
+1. Tạo project (gói free), chọn vùng Mumbai (`ap-south-1`); nếu chọn vùng khác, sửa `regions` trong `vercel.json`.
 2. Mở **SQL Editor**, dán toàn bộ [db/schema.sql](db/schema.sql) rồi chạy. Chạy lại nhiều lần vẫn an toàn.
 3. Lấy các giá trị:
    - **Project Settings > API Keys:** URL, khoá `anon` (hoặc `sb_publishable_…`), khoá `service_role` (hoặc `sb_secret_…`).
@@ -33,30 +33,38 @@ python scripts/import_osm.py
 Dữ liệu lấy từ OpenStreetMap (khoảng 2.380 địa điểm ở Đà Nẵng). Nếu bị giới hạn lượt gọi Gemini,
 chạy lại lệnh cuối: địa điểm đã xử lý sẽ được bỏ qua.
 
-## 4. Backend trên Vercel
+## 4. Deploy lên Vercel
 
-1. **Add New > Project**, chọn lại repo này. Đặt **Root Directory** là `backend`.
-   Vercel tự nhận FastAPI ở `app/main.py`; [vercel.json](vercel.json) chọn vùng Mumbai (`bom1`),
-   cùng vùng với database, và cho mỗi request chạy tối đa 300 giây.
-2. Khai các biến môi trường (Production): `APP_ENV=production`, `DATABASE_URL` (cổng 6543),
-   `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GOOGLE_API_KEY`,
-   `GOOGLE_CLIENT_ID`, `JWT_SECRET` (chuỗi ngẫu nhiên từ 32 ký tự) và
-   `CORS_ORIGINS=https://itinerary-project-sigma.vercel.app,http://localhost:5173`.
-3. Deploy, mở `https://<tên-project>.vercel.app/health`, kết quả cần là `"database": "connected"`.
+Một project Vercel chạy cả hai phần trên cùng một tên miền ([Vercel Services](https://vercel.com/docs/services),
+đang ở giai đoạn beta). [vercel.json](../vercel.json) ở gốc repo khai báo:
 
-Nếu địa chỉ frontend khác `https://itinerary-project-sigma.vercel.app`, sửa `CORS_ORIGINS`.
+- `/api/…` và `/health` vào backend (FastAPI), mọi đường dẫn khác vào frontend (Vite).
+- Vùng Mumbai (`bom1`), cùng vùng với database; mỗi request tới backend chạy tối đa 300 giây.
 
-## 5. Frontend trên Vercel
+Làm theo đúng thứ tự:
 
-Trong project frontend, **Settings > Environment Variables**:
+1. Trong project Vercel: **Settings > Build and Deployment > Root Directory**, xoá `frontend`
+   để trống (gốc repo). Bản đang chạy không đổi cho tới lần build sau.
+2. **Settings > Environment Variables**, chọn cả Production và Preview:
 
-| Biến | Giá trị |
-|---|---|
-| `VITE_API_URL` | `https://<tên-project-backend>.vercel.app` |
-| `VITE_GOOGLE_CLIENT_ID` | OAuth Client ID ở bước 2 |
+   | Biến | Giá trị |
+   |---|---|
+   | `APP_ENV` | `production` |
+   | `DATABASE_URL` | chuỗi Transaction pooler (cổng 6543) |
+   | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | ở bước 1 |
+   | `GOOGLE_API_KEY` | ở bước 2 |
+   | `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID` | OAuth Client ID (cùng một giá trị) |
+   | `JWT_SECRET` | chuỗi ngẫu nhiên từ 32 ký tự |
 
-Kiểm tra **Settings > Environments > Production** đang theo nhánh `main`, rồi deploy lại
-(biến `VITE_*` chỉ được nhúng lúc build).
+   Không đặt `VITE_API_URL`: frontend tự gọi backend trên cùng tên miền.
+   Cũng không cần `CORS_ORIGINS`.
+3. Push một nhánh khác `main` để Vercel tạo bản **Preview**, rồi kiểm tra:
+   `/health` trả `"database": "connected"`, mở thẳng một trang con vẫn hiện app, đăng nhập và chat được.
+4. Đạt rồi mới đưa vào `main`.
+
+Nếu bản mới hỏng: **Deployments**, chọn bản cũ, **Instant Rollback**, rồi đặt lại Root Directory là `frontend`.
+
+Đăng nhập Google trên Preview chỉ chạy khi địa chỉ Preview có trong **Authorized JavaScript origins**.
 
 ## Giới hạn
 
