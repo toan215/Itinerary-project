@@ -1,9 +1,11 @@
-"""Trip Planner Service - Business logic and in-memory storage."""
+"""Trip Planner Service - Business logic, with plans stored in the database."""
 
 import uuid
 from datetime import datetime
 from typing import Optional
-from collections import defaultdict
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.planner.models import Plan, PlanItem, PlaceInput
 from app.planner.tsp import optimize_route, estimate_duration, haversine
@@ -13,20 +15,28 @@ class PlannerService:
     """
     Service for managing trip plans.
     
-    Uses in-memory storage per user_id (session-based).
-    Plans persist during server lifetime.
+    Plans are rows in planner_plans, one per (user_id, plan_id). Every change locks
+    the row, edits the plan and saves it, so two requests cannot overwrite each other.
     """
-    
-    def __init__(self):
-        """Initialize with in-memory storage."""
-        # {user_id: {plan_id: Plan}}
-        self._plans: dict[str, dict[str, Plan]] = defaultdict(dict)
-    
-    def create_plan(self, user_id: str, name: str = "My Trip") -> Plan:
+
+    async def _save(self, db: AsyncSession, plan: Plan) -> None:
+        await db.execute(
+            text("""
+                INSERT INTO public.planner_plans (user_id, plan_id, data)
+                VALUES (:user_id, :plan_id, CAST(:data AS jsonb))
+                ON CONFLICT (user_id, plan_id)
+                DO UPDATE SET data = excluded.data, updated_at = now()
+            """),
+            {"user_id": plan.user_id, "plan_id": plan.plan_id, "data": plan.model_dump_json()},
+        )
+        await db.commit()
+
+    async def create_plan(self, db: AsyncSession, user_id: str, name: str = "My Trip") -> Plan:
         """
         Create a new empty plan.
         
         Args:
+            db: Database session
             user_id: Owner's user ID
             name: Plan name
             
@@ -44,26 +54,40 @@ class PlannerService:
             updated_at=datetime.now(),
         )
         
-        self._plans[user_id][plan_id] = plan
+        await self._save(db, plan)
         return plan
     
-    def get_plan(self, user_id: str, plan_id: str) -> Optional[Plan]:
-        """Get a plan by ID."""
-        return self._plans.get(user_id, {}).get(plan_id)
+    async def get_plan(
+        self, db: AsyncSession, user_id: str, plan_id: str, for_update: bool = False
+    ) -> Optional[Plan]:
+        """Get a plan by ID. `for_update` holds the row until the change is saved."""
+        query = "SELECT data::text FROM public.planner_plans WHERE user_id = :user_id AND plan_id = :plan_id"
+        if for_update:
+            query += " FOR UPDATE"
+        data = await db.scalar(text(query), {"user_id": user_id, "plan_id": plan_id})
+        return Plan.model_validate_json(data) if data else None
     
-    def get_user_plans(self, user_id: str) -> list[Plan]:
+    async def get_user_plans(self, db: AsyncSession, user_id: str) -> list[Plan]:
         """Get all plans for a user."""
-        return list(self._plans.get(user_id, {}).values())
+        rows = await db.scalars(
+            text("""
+                SELECT data::text FROM public.planner_plans
+                WHERE user_id = :user_id ORDER BY created_at, plan_id
+            """),
+            {"user_id": user_id},
+        )
+        return [Plan.model_validate_json(data) for data in rows]
     
-    def get_or_create_default_plan(self, user_id: str) -> Plan:
+    async def get_or_create_default_plan(self, db: AsyncSession, user_id: str) -> Plan:
         """Get user's first plan or create one."""
-        plans = self.get_user_plans(user_id)
+        plans = await self.get_user_plans(db, user_id)
         if plans:
             return plans[0]
-        return self.create_plan(user_id)
+        return await self.create_plan(db, user_id)
     
-    def add_place(
+    async def add_place(
         self,
+        db: AsyncSession,
         user_id: str,
         plan_id: str,
         place: PlaceInput,
@@ -81,7 +105,7 @@ class PlannerService:
         Returns:
             Created PlanItem or None if plan not found
         """
-        plan = self.get_plan(user_id, plan_id)
+        plan = await self.get_plan(db, user_id, plan_id, for_update=True)
         if not plan:
             return None
         
@@ -108,17 +132,18 @@ class PlannerService:
         
         # Update distance if there are multiple items
         self._update_distances(plan)
+        await self._save(db, plan)
         
         return item
     
-    def remove_place(self, user_id: str, plan_id: str, item_id: str) -> bool:
+    async def remove_place(self, db: AsyncSession, user_id: str, plan_id: str, item_id: str) -> bool:
         """
         Remove a place from plan.
         
         Returns:
             True if removed, False if not found
         """
-        plan = self.get_plan(user_id, plan_id)
+        plan = await self.get_plan(db, user_id, plan_id, for_update=True)
         if not plan:
             return False
         
@@ -134,11 +159,12 @@ class PlannerService:
             plan.updated_at = datetime.now()
             plan.is_optimized = False
             self._update_distances(plan)
+            await self._save(db, plan)
             return True
         
         return False
     
-    def reorder_places(self, user_id: str, plan_id: str, new_order: list[str]) -> bool:
+    async def reorder_places(self, db: AsyncSession, user_id: str, plan_id: str, new_order: list[str]) -> bool:
         """
         Reorder places in plan.
         
@@ -150,7 +176,7 @@ class PlannerService:
         Returns:
             True if reordered, False if invalid
         """
-        plan = self.get_plan(user_id, plan_id)
+        plan = await self.get_plan(db, user_id, plan_id, for_update=True)
         if not plan:
             return False
         
@@ -170,11 +196,13 @@ class PlannerService:
         plan.updated_at = datetime.now()
         plan.is_optimized = False
         self._update_distances(plan)
+        await self._save(db, plan)
         
         return True
     
-    def replace_place(
+    async def replace_place(
         self,
+        db: AsyncSession,
         user_id: str,
         plan_id: str,
         item_id: str,
@@ -192,7 +220,7 @@ class PlannerService:
         Returns:
             Updated PlanItem or None if not found
         """
-        plan = self.get_plan(user_id, plan_id)
+        plan = await self.get_plan(db, user_id, plan_id, for_update=True)
         if not plan:
             return None
         
@@ -210,12 +238,13 @@ class PlannerService:
                 plan.updated_at = datetime.now()
                 plan.is_optimized = False
                 self._update_distances(plan)
+                await self._save(db, plan)
                 
                 return item
         
         return None
     
-    def optimize_plan(self, user_id: str, plan_id: str, start_index: int = 0) -> Optional[Plan]:
+    async def optimize_plan(self, db: AsyncSession, user_id: str, plan_id: str, start_index: int = 0) -> Optional[Plan]:
         """
         Optimize the route for a plan using TSP.
         
@@ -227,7 +256,7 @@ class PlannerService:
         Returns:
             Optimized Plan or None if not found
         """
-        plan = self.get_plan(user_id, plan_id)
+        plan = await self.get_plan(db, user_id, plan_id, for_update=True)
         if not plan or len(plan.items) < 2:
             return plan
         
@@ -259,6 +288,7 @@ class PlannerService:
         
         # Calculate distances between consecutive items
         self._update_distances(plan)
+        await self._save(db, plan)
         
         return plan
     
@@ -285,12 +315,17 @@ class PlannerService:
         plan.total_distance_km = round(total, 2)
         plan.estimated_duration_min = estimate_duration(total)
     
-    def delete_plan(self, user_id: str, plan_id: str) -> bool:
+    async def delete_plan(self, db: AsyncSession, user_id: str, plan_id: str) -> bool:
         """Delete a plan."""
-        if plan_id in self._plans.get(user_id, {}):
-            del self._plans[user_id][plan_id]
-            return True
-        return False
+        deleted = await db.scalar(
+            text("""
+                DELETE FROM public.planner_plans
+                WHERE user_id = :user_id AND plan_id = :plan_id RETURNING plan_id
+            """),
+            {"user_id": user_id, "plan_id": plan_id},
+        )
+        await db.commit()
+        return deleted is not None
 
 
 # Global singleton instance

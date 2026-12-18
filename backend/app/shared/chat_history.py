@@ -1,8 +1,11 @@
 """Chat history manager for per-user conversation storage."""
 
+import json
 from dataclasses import dataclass, field
 from datetime import datetime
-from collections import defaultdict
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 @dataclass
@@ -14,35 +17,9 @@ class ChatMessage:
     timestamp: datetime = field(default_factory=datetime.now)
 
 
-@dataclass
-class ChatSession:
-    """Chat session with history."""
-
-    session_id: str
-    messages: list[ChatMessage] = field(default_factory=list)
-    created_at: datetime = field(default_factory=datetime.now)
-
-    def add_message(self, role: str, content: str) -> None:
-        """Add a message to this session."""
-        self.messages.append(ChatMessage(role=role, content=content))
-
-    def get_history_text(self, max_messages: int = 10) -> str:
-        """Get formatted history for prompt injection."""
-        recent = self.messages[-max_messages:] if len(self.messages) > max_messages else self.messages
-        if not recent:
-            return ""
-
-        lines = []
-        for msg in recent:
-            prefix = "User" if msg.role == "user" else "Assistant"
-            lines.append(f"{prefix}: {msg.content}")
-
-        return "\n".join(lines)
-
-
 class ChatHistoryManager:
     """
-    Manages chat history per user with multiple sessions.
+    Manages chat history per user with multiple sessions, stored in chat_sessions.
 
     Each user can have up to max_sessions active sessions.
     Oldest sessions are removed when limit is exceeded.
@@ -58,39 +35,10 @@ class ChatHistoryManager:
         """
         self.max_sessions = max_sessions_per_user
         self.max_messages = max_messages_per_session
-        self._sessions: dict[str, dict[str, ChatSession]] = defaultdict(dict)
 
-    def get_or_create_session(self, user_id: str, session_id: str | None = None) -> ChatSession:
-        """
-        Get existing session or create a new one.
-
-        Args:
-            user_id: User identifier
-            session_id: Optional session ID (uses "default" if not provided)
-
-        Returns:
-            ChatSession instance
-        """
-        session_id = session_id or "default"
-        user_sessions = self._sessions[user_id]
-
-        if session_id not in user_sessions:
-            # Create new session
-            user_sessions[session_id] = ChatSession(session_id=session_id)
-
-            # Enforce max sessions limit
-            if len(user_sessions) > self.max_sessions:
-                # Remove oldest session
-                oldest_id = min(
-                    user_sessions.keys(),
-                    key=lambda k: user_sessions[k].created_at
-                )
-                del user_sessions[oldest_id]
-
-        return user_sessions[session_id]
-
-    def add_message(
+    async def add_message(
         self,
+        db: AsyncSession,
         user_id: str,
         role: str,
         content: str,
@@ -100,61 +48,98 @@ class ChatHistoryManager:
         Add a message to user's session.
 
         Args:
+            db: Database session
             user_id: User identifier
             role: "user" or "assistant"
             content: Message content
-            session_id: Optional session ID
+            session_id: Optional session ID (uses "default" if not provided)
         """
-        session = self.get_or_create_session(user_id, session_id)
-        session.add_message(role, content)
+        message = {"role": role, "content": content, "timestamp": datetime.now().isoformat()}
+        # One statement appends and trims, so messages sent at the same time are not lost
+        await db.execute(
+            text("""
+                INSERT INTO public.chat_sessions (user_id, session_id, messages)
+                VALUES (:user_id, :session_id, CAST(:messages AS jsonb))
+                ON CONFLICT (user_id, session_id) DO UPDATE SET messages = (
+                    SELECT jsonb_agg(m ORDER BY n)
+                    FROM jsonb_array_elements(chat_sessions.messages || excluded.messages)
+                        WITH ORDINALITY AS t(m, n)
+                    WHERE n > jsonb_array_length(chat_sessions.messages || excluded.messages) - :keep
+                )
+            """),
+            {
+                "user_id": user_id,
+                "session_id": session_id or "default",
+                "messages": json.dumps([message]),
+                "keep": self.max_messages,
+            },
+        )
+        # Enforce max sessions limit
+        await db.execute(
+            text("""
+                DELETE FROM public.chat_sessions
+                WHERE user_id = :user_id AND session_id NOT IN (
+                    SELECT session_id FROM public.chat_sessions
+                    WHERE user_id = :user_id ORDER BY created_at DESC LIMIT :keep
+                )
+            """),
+            {"user_id": user_id, "keep": self.max_sessions},
+        )
+        await db.commit()
 
-        # Enforce max messages per session
-        if len(session.messages) > self.max_messages:
-            session.messages = session.messages[-self.max_messages:]
-
-    def get_history(
+    async def get_history(
         self,
+        db: AsyncSession,
         user_id: str,
         session_id: str | None = None,
         max_messages: int = 10,
     ) -> str:
-        """
-        Get formatted chat history for prompt.
+        """Get formatted chat history for prompt."""
+        messages = await self.get_messages(db, user_id, session_id)
+        return "\n".join(
+            f"{'User' if m.role == 'user' else 'Assistant'}: {m.content}"
+            for m in messages[-max_messages:]
+        )
 
-        Args:
-            user_id: User identifier
-            session_id: Optional session ID
-            max_messages: Maximum messages to include
-
-        Returns:
-            Formatted history string
-        """
-        session = self.get_or_create_session(user_id, session_id)
-        return session.get_history_text(max_messages)
-
-    def get_messages(
+    async def get_messages(
         self,
+        db: AsyncSession,
         user_id: str,
         session_id: str | None = None,
     ) -> list[ChatMessage]:
         """Get all messages for a session."""
-        session = self.get_or_create_session(user_id, session_id)
-        return session.messages
+        data = await db.scalar(
+            text("""
+                SELECT messages::text FROM public.chat_sessions
+                WHERE user_id = :user_id AND session_id = :session_id
+            """),
+            {"user_id": user_id, "session_id": session_id or "default"},
+        )
+        return [
+            ChatMessage(m["role"], m["content"], datetime.fromisoformat(m["timestamp"]))
+            for m in json.loads(data or "[]")
+        ]
 
-    def clear_session(self, user_id: str, session_id: str | None = None) -> None:
+    async def clear_session(self, db: AsyncSession, user_id: str, session_id: str | None = None) -> None:
         """Clear a specific session."""
-        session_id = session_id or "default"
-        if user_id in self._sessions and session_id in self._sessions[user_id]:
-            del self._sessions[user_id][session_id]
+        await db.execute(
+            text("DELETE FROM public.chat_sessions WHERE user_id = :user_id AND session_id = :session_id"),
+            {"user_id": user_id, "session_id": session_id or "default"},
+        )
+        await db.commit()
 
-    def clear_all_sessions(self, user_id: str) -> None:
+    async def clear_all_sessions(self, db: AsyncSession, user_id: str) -> None:
         """Clear all sessions for a user."""
-        if user_id in self._sessions:
-            self._sessions[user_id].clear()
+        await db.execute(text("DELETE FROM public.chat_sessions WHERE user_id = :user_id"), {"user_id": user_id})
+        await db.commit()
 
-    def get_session_ids(self, user_id: str) -> list[str]:
+    async def get_session_ids(self, db: AsyncSession, user_id: str) -> list[str]:
         """Get all session IDs for a user."""
-        return list(self._sessions.get(user_id, {}).keys())
+        rows = await db.scalars(
+            text("SELECT session_id FROM public.chat_sessions WHERE user_id = :user_id ORDER BY created_at"),
+            {"user_id": user_id},
+        )
+        return list(rows)
 
 
 # Global chat history manager instance

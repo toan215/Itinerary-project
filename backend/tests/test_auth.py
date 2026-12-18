@@ -138,7 +138,20 @@ def agent_histories(monkeypatch):
             seen.append(history or "")
             return SimpleNamespace(response="ok", tool_results=[], tools_used=[], total_duration_ms=1.0)
 
+    class MemoryHistory:
+        """Stands in for the chat_sessions table (covered by test_storage): kept per key."""
+
+        def __init__(self):
+            self.messages = {}
+
+        async def add_message(self, db, user_id, role, content, session_id=None):
+            self.messages.setdefault((user_id, session_id), []).append(content)
+
+        async def get_history(self, db, user_id, session_id=None, max_messages=10):
+            return "\n".join(self.messages.get((user_id, session_id), [])[-max_messages:])
+
     monkeypatch.setattr(chat_router, "MMCAAgent", FakeAgent)
+    monkeypatch.setattr(chat_router, "chat_history", MemoryHistory())
     return seen
 
 

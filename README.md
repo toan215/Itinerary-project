@@ -38,4 +38,4 @@ Frontend gọi API theo `VITE_API_URL` trong `frontend/.env`. Để trống thì
 ## Deploy
 
 - **Frontend (Vercel):** Root Directory là `frontend`; đặt `VITE_API_URL` và `VITE_GOOGLE_CLIENT_ID`.
-- **Backend (Render) và dữ liệu (Supabase):** xem [backend/DEPLOYMENT.md](backend/DEPLOYMENT.md).
+- **Backend (Vercel) và dữ liệu (Supabase):** xem [backend/DEPLOYMENT.md](backend/DEPLOYMENT.md).

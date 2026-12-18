@@ -5,6 +5,7 @@
 
 import apiHelper from "../utils/apiHelper";
 import { apiUrls } from "../utils/constants";
+import { assertUploadable } from "../utils/uploadLimit";
 
 /**
  * Upload image to Supabase Storage
@@ -16,6 +17,7 @@ import { apiUrls } from "../utils/constants";
  * console.log(result.url); // Supabase public URL
  */
 export const uploadImage = async (imageFile) => {
+  assertUploadable(imageFile);
   const formData = new FormData();
   formData.append("file", imageFile);
 

@@ -88,6 +88,28 @@ create table if not exists public.place_text_embeddings (
     unique (place_id, content_type)
 );
 
+-- Trip planner drafts and chat memory. They live here because the API runs as serverless
+-- functions, which keep nothing between requests.
+create table if not exists public.planner_plans (
+    user_id     text not null,
+    plan_id     text not null,
+    data        jsonb not null,
+    created_at  timestamptz not null default now(),
+    updated_at  timestamptz not null default now(),
+    primary key (user_id, plan_id)
+);
+
+-- user_id is the account id, or "anon:<session id>" for a guest
+create table if not exists public.chat_sessions (
+    user_id     text not null,
+    session_id  text not null,
+    messages    jsonb not null default '[]'::jsonb,
+    created_at  timestamptz not null default now(),
+    primary key (user_id, session_id)
+);
+
+alter table public.planner_plans         enable row level security;
+alter table public.chat_sessions         enable row level security;
 alter table public.profiles              enable row level security;
 alter table public.itineraries           enable row level security;
 alter table public.itinerary_stops       enable row level security;
@@ -99,7 +121,9 @@ revoke all on
     public.itineraries,
     public.itinerary_stops,
     public.places_metadata,
-    public.place_text_embeddings
+    public.place_text_embeddings,
+    public.planner_plans,
+    public.chat_sessions
 from anon, authenticated;
 
 -- Public bucket for user photos used by /upload/image

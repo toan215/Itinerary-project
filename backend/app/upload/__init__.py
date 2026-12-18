@@ -17,7 +17,7 @@ BUCKET_NAME = "image"
 
 # Allowed image types
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
-MAX_SIZE_MB = 10
+MAX_SIZE_MB = 4  # Vercel refuses request bodies over 4.5MB
 
 
 class UploadResponse(BaseModel):
@@ -38,7 +38,7 @@ Upload an image file to Supabase Storage.
 Returns a public URL that can be used with `/chat` endpoint's `image_url` parameter.
 
 Supported formats: JPEG, PNG, WebP, GIF
-Max size: 10MB
+Max size: 4MB
 """,
 )
 async def upload_image(

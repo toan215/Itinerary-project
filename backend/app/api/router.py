@@ -348,15 +348,15 @@ async def chat(
     key = history_key(current_user_id, session_id)
     user_id = current_user_id or "anonymous"
 
-    def remember(role: str, content: str) -> None:
+    async def remember(role: str, content: str) -> None:
         if key:
-            chat_history.add_message(user_id=key, role=role, content=content, session_id=session_id)
+            await chat_history.add_message(db, user_id=key, role=role, content=content, session_id=session_id)
 
     # Get conversation history for context (last 3 exchanges)
-    history = chat_history.get_history(user_id=key, session_id=session_id, max_messages=6) if key else None
+    history = await chat_history.get_history(db, user_id=key, session_id=session_id, max_messages=6) if key else None
 
     # Add user message to history
-    remember("user", request.message)
+    await remember("user", request.message)
 
     # Choose agent based on react_mode
     if request.react_mode:
@@ -382,7 +382,7 @@ async def chat(
         workflow_data = workflow.to_dict()
         
         # Add assistant response to history
-        remember("assistant", response_text)
+        await remember("assistant", response_text)
         
         # Enrich LLM-selected place_ids with DB data
         places = await enrich_places_from_ids(agent_state.selected_place_ids, db)
@@ -412,7 +412,7 @@ async def chat(
         )
 
         # Add assistant response to history
-        remember("assistant", result.response)
+        await remember("assistant", result.response)
 
         # Extract places from tool results if available
         places = []
@@ -460,14 +460,15 @@ async def chat(
 async def clear_chat(
     request: ClearHistoryRequest,
     current_user_id: str | None = Depends(get_optional_user_id),
+    db: AsyncSession = Depends(get_db),
 ):
     """Clear the caller's own conversation history."""
     key = history_key(current_user_id, request.session_id or "default")
     if key and request.session_id:
-        chat_history.clear_session(key, request.session_id)
+        await chat_history.clear_session(db, key, request.session_id)
         message = f"Session '{request.session_id}' cleared"
     elif key:
-        chat_history.clear_all_sessions(key)
+        await chat_history.clear_all_sessions(db, key)
         message = "All sessions cleared"
     else:
         message = "Nothing to clear"
@@ -484,11 +485,12 @@ async def clear_chat(
 async def get_history_info(
     user_id: str,
     current_user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> HistoryResponse:
     """Get chat history information for a user."""
     require_own_history(user_id, current_user_id)
-    sessions = chat_history.get_session_ids(user_id)
-    messages = chat_history.get_messages(user_id)
+    sessions = await chat_history.get_session_ids(db, user_id)
+    messages = await chat_history.get_messages(db, user_id)
 
     return HistoryResponse(
         user_id=user_id,
@@ -508,10 +510,11 @@ async def get_chat_messages(
     user_id: str,
     session_id: str = "default",
     current_user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> MessagesResponse:
     """Get chat messages for a session."""
     require_own_history(user_id, current_user_id)
-    messages = chat_history.get_messages(user_id, session_id)
+    messages = await chat_history.get_messages(db, user_id, session_id)
     
     return MessagesResponse(
         user_id=user_id,
@@ -571,8 +574,8 @@ async def search_by_image(
         # Read image bytes
         image_bytes = await image.read()
 
-        if len(image_bytes) > 10 * 1024 * 1024:  # 10MB limit
-            raise HTTPException(status_code=400, detail="Image too large (max 10MB)")
+        if len(image_bytes) > 4 * 1024 * 1024:  # Vercel refuses request bodies over 4.5MB
+            raise HTTPException(status_code=400, detail="Image too large (max 4MB)")
 
         # Search using visual tool
         results = await mcp_tools.search_by_image_bytes(

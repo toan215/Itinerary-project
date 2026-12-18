@@ -1,6 +1,7 @@
 """Trip Planner Router - API endpoints for plan management."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user_id
 from app.planner.models import (
@@ -15,6 +16,7 @@ from app.planner.models import (
     PlanResponse,
 )
 from app.planner.service import planner_service
+from app.shared.db.session import get_db
 
 
 router = APIRouter(prefix="/planner", tags=["Trip Planner"])
@@ -29,9 +31,10 @@ router = APIRouter(prefix="/planner", tags=["Trip Planner"])
 async def create_plan(
     request: CreatePlanRequest,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> CreatePlanResponse:
     """Create a new empty plan."""
-    plan = planner_service.create_plan(user_id=user_id, name=request.name)
+    plan = await planner_service.create_plan(db, user_id=user_id, name=request.name)
     
     return CreatePlanResponse(
         plan_id=plan.plan_id,
@@ -49,9 +52,10 @@ async def create_plan(
 async def get_plan(
     plan_id: str,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> PlanResponse:
     """Get a plan by ID."""
-    plan = planner_service.get_plan(user_id=user_id, plan_id=plan_id)
+    plan = await planner_service.get_plan(db, user_id=user_id, plan_id=plan_id)
     
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
@@ -67,9 +71,10 @@ async def get_plan(
 )
 async def get_user_plans(
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> list[Plan]:
     """Get all plans for a user."""
-    return planner_service.get_user_plans(user_id)
+    return await planner_service.get_user_plans(db, user_id)
 
 
 @router.post(
@@ -82,15 +87,17 @@ async def add_place(
     plan_id: str,
     request: AddPlaceRequest,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> PlanItem:
     """Add a place to the plan."""
     # Try to find existing plan or create default
-    plan = planner_service.get_plan(user_id, plan_id)
+    plan = await planner_service.get_plan(db, user_id, plan_id)
     if not plan:
         # Auto-create plan if it doesn't exist
-        plan = planner_service.create_plan(user_id=user_id)
+        plan = await planner_service.create_plan(db, user_id=user_id)
     
-    item = planner_service.add_place(
+    item = await planner_service.add_place(
+        db,
         user_id=user_id,
         plan_id=plan.plan_id,
         place=request.place,
@@ -112,9 +119,11 @@ async def remove_place(
     plan_id: str,
     item_id: str,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Remove a place from the plan."""
-    success = planner_service.remove_place(
+    success = await planner_service.remove_place(
+        db,
         user_id=user_id,
         plan_id=plan_id,
         item_id=item_id,
@@ -136,9 +145,11 @@ async def reorder_places(
     plan_id: str,
     request: ReorderRequest,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> PlanResponse:
     """Reorder places in the plan."""
-    success = planner_service.reorder_places(
+    success = await planner_service.reorder_places(
+        db,
         user_id=user_id,
         plan_id=plan_id,
         new_order=request.new_order,
@@ -150,7 +161,7 @@ async def reorder_places(
             detail="Invalid order. Ensure all item IDs are included."
         )
     
-    plan = planner_service.get_plan(user_id, plan_id)
+    plan = await planner_service.get_plan(db, user_id, plan_id)
     return PlanResponse(plan=plan, message="Plan reordered")
 
 
@@ -168,11 +179,12 @@ Minimizes total travel distance.
 async def optimize_route(
     plan_id: str,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
     start_index: int = Query(default=0, description="Index of starting place"),
 ) -> OptimizeResponse:
     """Optimize the route using TSP."""
     # Get original distance for comparison
-    plan = planner_service.get_plan(user_id, plan_id)
+    plan = await planner_service.get_plan(db, user_id, plan_id)
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
     
@@ -188,7 +200,8 @@ async def optimize_route(
     original_distance = plan.total_distance_km or 0
     
     # Optimize
-    optimized_plan = planner_service.optimize_plan(
+    optimized_plan = await planner_service.optimize_plan(
+        db,
         user_id=user_id,
         plan_id=plan_id,
         start_index=start_index,
@@ -221,9 +234,11 @@ async def replace_place(
     item_id: str,
     request: ReplaceRequest,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> PlanItem:
     """Replace a place in the plan."""
-    item = planner_service.replace_place(
+    item = await planner_service.replace_place(
+        db,
         user_id=user_id,
         plan_id=plan_id,
         item_id=item_id,
@@ -244,9 +259,10 @@ async def replace_place(
 async def delete_plan(
     plan_id: str,
     user_id: str = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Delete a plan."""
-    success = planner_service.delete_plan(user_id=user_id, plan_id=plan_id)
+    success = await planner_service.delete_plan(db, user_id=user_id, plan_id=plan_id)
     
     if not success:
         raise HTTPException(status_code=404, detail="Plan not found")
