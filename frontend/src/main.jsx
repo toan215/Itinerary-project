@@ -5,7 +5,6 @@ import { GoogleOAuthProvider } from "@react-oauth/google";
 import { googlClientId } from "./utils/constants";
 
 import "./index.css";
-import "leaflet/dist/leaflet.css";
 // Mantine styles
 import "@mantine/core/styles.css";
 import "@mantine/dates/styles.css";
