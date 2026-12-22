@@ -103,7 +103,9 @@ const BaseMap = ({ children, initialViewState, onReady, onClick }) => {
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      {/* Mapbox bills each new Map object; reusing one makes page switches free. */}
       <Map
+        reuseMaps
         mapLib={mapboxgl}
         mapboxAccessToken={MAPBOX_TOKEN}
         language="vi"
