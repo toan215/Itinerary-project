@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
-import * as maplibregl from "maplibre-gl";
-import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
-import { Map, NavigationControl } from "@vis.gl/react-maplibre";
+import mapboxgl from "mapbox-gl";
+import { Map, NavigationControl } from "@vis.gl/react-mapbox";
 import { Button, Center, Paper, Text } from "@mantine/core";
-import "maplibre-gl/dist/maplibre-gl.css";
+import "mapbox-gl/dist/mapbox-gl.css";
 import {
   MAP_STYLE,
   MAX_PITCH,
@@ -14,7 +13,7 @@ import {
   createLowFpsDetector,
 } from "../../utils/mapView";
 
-maplibregl.setWorkerUrl(workerUrl);
+const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 
 const MODE_KEY = "localmate.map3d";
 
@@ -36,31 +35,17 @@ const saveMode = (is3d) => {
 
 const hasWebGL2 = () => Boolean(document.createElement("canvas").getContext("webgl2"));
 
-/** Terrain, hill shading and extruded buildings exist only in 3D. */
+/** Terrain and the Standard style's 3D buildings, trees and landmarks exist only in 3D. */
 const applyMode = (map, is3d) => {
   if (!map.getSource("dem")) map.addSource("dem", TERRAIN_SOURCE);
-  // Terrain and shading need separate sources to render cleanly.
-  if (!map.getSource("dem-shade")) map.addSource("dem-shade", TERRAIN_SOURCE);
-  if (!map.getLayer("hillshade")) {
-    const firstLine = map.getStyle().layers.find((layer) => layer.type === "line");
-    map.addLayer(
-      { id: "hillshade", type: "hillshade", source: "dem-shade", paint: { "hillshade-exaggeration": 0.25 } },
-      firstLine?.id
-    );
-  }
-
-  const visibility = is3d ? "visible" : "none";
-  map
-    .getStyle()
-    .layers.filter((layer) => layer.type === "fill-extrusion" || layer.id === "hillshade")
-    .forEach((layer) => map.setLayoutProperty(layer.id, "visibility", visibility));
+  map.setConfigProperty("basemap", "show3dObjects", is3d);
   map.setTerrain(is3d ? { source: "dem", exaggeration: 1.2 } : null);
   map.easeTo(is3d ? { pitch: PITCH_3D } : { pitch: 0, bearing: 0 });
 };
 
 /**
  * The map both screens share. Markers and layers go in as children; `onReady`
- * receives the MapLibre map once its style has loaded.
+ * receives the Mapbox map once its style has loaded.
  */
 const BaseMap = ({ children, initialViewState, onReady, onClick }) => {
   const [supported] = useState(hasWebGL2);
@@ -96,6 +81,16 @@ const BaseMap = ({ children, initialViewState, onReady, onClick }) => {
     setIs3d(!is3d);
   };
 
+  if (!MAPBOX_TOKEN) {
+    return (
+      <Center h="100%" p="md">
+        <Text c="dimmed" ta="center">
+          Chưa có VITE_MAPBOX_TOKEN trong frontend/.env nên chưa hiển thị được bản đồ.
+        </Text>
+      </Center>
+    );
+  }
+
   if (!supported) {
     return (
       <Center h="100%" p="md">
@@ -109,7 +104,9 @@ const BaseMap = ({ children, initialViewState, onReady, onClick }) => {
   return (
     <div style={{ position: "relative", width: "100%", height: "100%" }}>
       <Map
-        mapLib={maplibregl}
+        mapLib={mapboxgl}
+        mapboxAccessToken={MAPBOX_TOKEN}
+        language="vi"
         mapStyle={MAP_STYLE}
         initialViewState={{ ...initialViewState, pitch: is3d ? PITCH_3D : 0 }}
         maxPitch={is3d ? MAX_PITCH : 0}
@@ -132,13 +129,13 @@ const BaseMap = ({ children, initialViewState, onReady, onClick }) => {
         color="dark"
         aria-label={is3d ? "Switch to 2D map" : "Switch to 3D map"}
         onClick={toggle}
-        style={{ position: "absolute", left: 10, bottom: 120, zIndex: 2 }}
+        style={{ position: "absolute", left: 10, bottom: 150, zIndex: 2 }}
       >
         {is3d ? "2D" : "3D"}
       </Button>
 
       {autoSwitched && (
-        <Paper shadow="sm" radius="xl" px="sm" py={4} style={{ position: "absolute", left: 64, bottom: 122, zIndex: 2 }}>
+        <Paper shadow="sm" radius="xl" px="sm" py={4} style={{ position: "absolute", left: 64, bottom: 152, zIndex: 2 }}>
           <Text size="xs">Đã chuyển sang 2D để bản đồ chạy mượt hơn</Text>
         </Paper>
       )}

@@ -2,6 +2,15 @@
 
 Ngày: 2026-12-18. Trạng thái: **chờ duyệt**.
 
+## Cập nhật 2026-12-22: chuyển sang Mapbox Standard
+
+Sau khi chạy thử cả hai, chọn Mapbox Standard vì nhiều nhà 3D và đẹp hơn. Quyết định này thay cho các phần bên dưới nói về MapLibre, OpenFreeMap, Mapterhorn, "miễn phí" và "không thêm dịch vụ trả phí".
+
+- Cần `VITE_MAPBOX_TOKEN` (public token) ở `frontend/.env` và trên Vercel. Mapbox tính tiền theo lượt mở bản đồ.
+- Đo trên cùng máy khi xoay 3D: Mapbox khoảng 67 FPS, MapLibre khoảng 145 FPS. Vẫn đạt mức từ 50 FPS. Chưa đo trên điện thoại.
+- Đà Nẵng không có mô hình 3D địa danh.
+- Bản MapLibre còn trong lịch sử git (commit `7194e0b`).
+
 ## Mục đích
 
 Bản đồ nhìn được 3D để gây ấn tượng khi khách xem lịch trình và khi demo, không tốn phí và không giật.

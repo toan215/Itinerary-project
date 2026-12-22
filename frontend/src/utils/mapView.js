@@ -1,16 +1,12 @@
-// Settings and performance rules of the 3D map, kept free of React and MapLibre.
+// Settings and performance rules of the 3D map, kept free of React and Mapbox.
 
-export const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
+export const MAP_STYLE = "mapbox://styles/mapbox/standard";
 
-// Mapterhorn has no tiles above zoom 12 around Da Nang; without maxzoom the map
-// asks for deeper ones and gets hundreds of 404s.
 export const TERRAIN_SOURCE = {
   type: "raster-dem",
-  tiles: ["https://tiles.mapterhorn.com/{z}/{x}/{y}.webp"],
-  encoding: "terrarium",
+  url: "mapbox://mapbox.mapbox-terrain-dem-v1",
   tileSize: 512,
-  maxzoom: 12,
-  attribution: '<a href="https://mapterhorn.com/attribution">© Mapterhorn</a>',
+  maxzoom: 14,
 };
 
 export const MAX_PITCH = 65;
