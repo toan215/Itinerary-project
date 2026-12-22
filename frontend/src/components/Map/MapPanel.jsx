@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Box, Stack, ActionIcon, Loader, Center } from "@mantine/core";
-import { Marker, Popup } from "@vis.gl/react-maplibre";
+import { Marker, Popup } from "@vis.gl/react-mapbox";
 import BaseMap from "./BaseMap";
 import { IconCurrentLocation } from "@tabler/icons-react";
 import ContextualToolbar from "../ContextualToolbar/ContextualToolbar";

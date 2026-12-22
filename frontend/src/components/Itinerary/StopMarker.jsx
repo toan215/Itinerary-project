@@ -1,6 +1,6 @@
 import React from "react";
 import PropTypes from "prop-types";
-import { Marker } from "@vis.gl/react-maplibre";
+import { Marker } from "@vis.gl/react-mapbox";
 import { safeImageUrl } from "../../utils/safeHtml";
 
 /** A stop on the itinerary map. No blur or large shadows: they slow the 3D map. */

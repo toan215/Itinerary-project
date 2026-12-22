@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import PropTypes from "prop-types";
-import { Layer, Marker, Source } from "@vis.gl/react-maplibre";
+import { Layer, Marker, Source } from "@vis.gl/react-mapbox";
 import { ActionIcon } from "@mantine/core";
 import { IconCurrentLocation, IconPlayerPlay, IconPlayerStop } from "@tabler/icons-react";
 import BaseMap from "../Map/BaseMap";
@@ -73,7 +73,7 @@ const ItineraryMap = ({ dayIndex = 0 }) => {
         return;
       }
       const place = places[index];
-      // Not "essential": with reduced motion MapLibre jumps instead of flying.
+      // Not "essential": with reduced motion Mapbox jumps instead of flying.
       map.flyTo({ center: [place.lng, place.lat], zoom: 16.5, bearing: index * 40, duration: 2500 });
       index += 1;
       timer = setTimeout(next, TOUR_STEP_MS);
@@ -108,14 +108,16 @@ const ItineraryMap = ({ dayIndex = 0 }) => {
             <Layer
               id="day-route-glow"
               type="line"
+              slot="middle"
               layout={lineLayout}
-              paint={{ "line-color": MAP_DEFAULTS.ROUTE_COLOR, "line-width": MAP_DEFAULTS.ROUTE_WEIGHT + 4, "line-opacity": 0.2 }}
+              paint={{ "line-color": MAP_DEFAULTS.ROUTE_COLOR, "line-emissive-strength": 1, "line-width": MAP_DEFAULTS.ROUTE_WEIGHT + 4, "line-opacity": 0.2 }}
             />
             <Layer
               id="day-route-line"
               type="line"
+              slot="middle"
               layout={lineLayout}
-              paint={{ "line-color": MAP_DEFAULTS.ROUTE_COLOR, "line-width": MAP_DEFAULTS.ROUTE_WEIGHT, "line-opacity": MAP_DEFAULTS.ROUTE_OPACITY }}
+              paint={{ "line-color": MAP_DEFAULTS.ROUTE_COLOR, "line-emissive-strength": 1, "line-width": MAP_DEFAULTS.ROUTE_WEIGHT, "line-opacity": MAP_DEFAULTS.ROUTE_OPACITY }}
             />
           </Source>
         )}
