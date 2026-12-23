@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agent.mmca_agent import MMCAAgent
 from app.agent.react_agent import ReActAgent
 from app.auth.dependencies import get_current_user_id, get_optional_user_id
+from app.shared.integrations.gemini_client import start_llm_budget
 from app.shared.db.session import get_db
 from app.core.config import settings
 from app.mcp.tools import mcp_tools
@@ -331,6 +332,8 @@ async def chat(
     The agent will analyze your intent, query relevant data sources,
     and return a synthesized response with conversation context.
     """
+    start_llm_budget()
+
     if request.provider == LLMProvider.MEGALLM and not settings.megallm_api_key:
         raise HTTPException(status_code=400, detail="MegaLLM is not configured")
 

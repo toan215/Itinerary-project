@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import re
+import time
+from contextvars import ContextVar
 
 import httpx
 from google import genai
@@ -21,15 +23,32 @@ _TRY_NEXT = {404, 408, 429}
 client = genai.Client(api_key=settings.google_api_key)
 
 
-async def generate_content(model: str, contents, config: dict | None = None):
-    """Ask `model`, then each fallback model, until one answers in time."""
+_deadline: ContextVar[float | None] = ContextVar("llm_deadline", default=None)
+
+
+def start_llm_budget() -> None:
+    """Every model call made while handling this request shares one time limit."""
+    _deadline.set(time.monotonic() + settings.llm_total_timeout_seconds)
+
+
+def _end_of_budget() -> float:
+    deadline = _deadline.get()
+    return time.monotonic() + settings.llm_total_timeout_seconds if deadline is None else deadline
+
+
+async def generate_content(model: str, contents, config: dict | None = None, reserve: float = 0.0):
+    """Ask `model`, then each fallback model, until one answers or the time is up."""
+    end = _end_of_budget() - reserve
     fallbacks = [name.strip() for name in settings.gemini_fallback_models.split(",") if name.strip()]
     last_error: Exception | None = None
     for name in dict.fromkeys([model, *fallbacks]):
+        left = end - time.monotonic()
+        if left <= 0.05:  # no answer fits, and the clock is only good to ~16 ms
+            break
         try:
             return await asyncio.wait_for(
                 client.aio.models.generate_content(model=name, contents=contents, config=config),
-                timeout=settings.llm_timeout_seconds,
+                timeout=min(settings.llm_timeout_seconds, left),
             )
         except APIError as exc:
             if exc.code not in _TRY_NEXT and exc.code < 500:
@@ -97,14 +116,20 @@ class GeminiClient:
         if system_instruction:
             config["system_instruction"] = system_instruction
 
+        end = _end_of_budget()
+        reserve = settings.openrouter_reserve_seconds if settings.openrouter_api_key else 0.0
         try:
-            response = await generate_content(self.model, prompt, config)
+            response = await generate_content(self.model, prompt, config, reserve)
         except (APIError, TimeoutError, httpx.TransportError) as exc:
             if not settings.openrouter_api_key or (isinstance(exc, APIError) and exc.code in (400, 401, 403)):
                 raise
             try:
-                return await openrouter_client.generate(prompt, temperature, system_instruction)
-            except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as fallback_error:
+                # httpx only limits the gap between two reads; this limits the whole answer
+                return await asyncio.wait_for(
+                    openrouter_client.generate(prompt, temperature, system_instruction),
+                    timeout=max(end - time.monotonic(), 0),
+                )
+            except (TimeoutError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as fallback_error:
                 logger.warning("OpenRouter did not answer either: %r", fallback_error)
                 raise exc
         return response.text

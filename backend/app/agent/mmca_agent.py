@@ -14,8 +14,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from google.genai.errors import APIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.fallback import places_answer
 from app.mcp.tools import mcp_tools
 from app.shared.integrations.gemini_client import GeminiClient
 from app.shared.integrations.megallm_client import MegaLLMClient
@@ -475,11 +477,17 @@ Nếu có lịch sử hội thoại, hãy cân nhắc ngữ cảnh trước đó
 
         agent_logger.llm_call(self.provider, self.model or "default", prompt[:100])
 
-        response = await self.llm_client.generate(
-            prompt=prompt,
-            temperature=0.7,
-            system_instruction=SYSTEM_PROMPT,
-        )
+        try:
+            response = await self.llm_client.generate(
+                prompt=prompt,
+                temperature=0.7,
+                system_instruction=SYSTEM_PROMPT,
+            )
+        except APIError:
+            listed = places_answer([item for call in tool_results for item in call.result or []])
+            if listed is None:
+                raise
+            return listed[0]
 
         return response
 

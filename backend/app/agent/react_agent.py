@@ -12,8 +12,10 @@ import json
 import re
 from typing import Any
 
+from google.genai.errors import APIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agent.fallback import places_answer
 from app.agent.state import AgentState, ReActStep
 from app.agent.reasoning import (
     REACT_SYSTEM_PROMPT,
@@ -29,6 +31,11 @@ from app.shared.logger import agent_logger, AgentWorkflow, WorkflowStep
 
 # Default coordinates for Da Nang
 DANANG_CENTER = (16.0544, 108.2022)
+
+
+def _observed(state: AgentState) -> list:
+    """Every item the tools returned so far."""
+    return [item for step in state.steps if isinstance(step.observation, list) for item in step.observation]
 
 
 class ReActAgent:
@@ -150,6 +157,8 @@ class ReActAgent:
                 
             except Exception as e:
                 agent_logger.error(f"ReAct step {step_number} failed", e)
+                if isinstance(e, APIError) and places_answer(_observed(state)):
+                    break  # places were already found: list them instead of failing
                 state.error = str(e)
                 break
         
@@ -349,11 +358,17 @@ Hãy trả lời câu hỏi của user một cách tự nhiên và hữu ích:
 
 Chỉ chọn những place_id xuất hiện trong kết quả tìm kiếm ở trên. Nếu không có địa điểm, để mảng rỗng."""
 
-        response = await self.llm_client.generate(
-            prompt=prompt,
-            temperature=0.7,
-            system_instruction="Bạn là trợ lý du lịch thông minh cho Đà Nẵng. Trả lời format JSON.",
-        )
+        try:
+            response = await self.llm_client.generate(
+                prompt=prompt,
+                temperature=0.7,
+                system_instruction="Bạn là trợ lý du lịch thông minh cho Đà Nẵng. Trả lời format JSON.",
+            )
+        except APIError:
+            listed = places_answer(_observed(state))
+            if listed is None:
+                raise
+            return listed
         
         # Parse JSON response
         try:

@@ -2,12 +2,16 @@
 
 import asyncio
 import json
+import time
 from types import SimpleNamespace
 
 import httpx
 import pytest
 from google.genai.errors import ClientError, ServerError
 
+from app.agent.mmca_agent import MMCAAgent, ToolCall
+from app.agent.react_agent import ReActAgent
+from app.agent.state import AgentState, ReActStep
 from app.core.config import settings
 from app.shared.integrations import gemini_client, openrouter_client
 
@@ -20,6 +24,8 @@ def _error(kind, code):
 def chain(monkeypatch):
     monkeypatch.setattr(settings, "gemini_fallback_models", "second")
     monkeypatch.setattr(settings, "llm_timeout_seconds", 0.05)
+    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 5.0)
+    monkeypatch.setattr(settings, "openrouter_reserve_seconds", 0.0)
     monkeypatch.setattr(settings, "openrouter_api_key", None)
     monkeypatch.setattr(settings, "openrouter_models", "a/one:free, b/two:free")
 
@@ -42,11 +48,12 @@ def _gemini(monkeypatch, **outcomes):
     return called
 
 
-def _openrouter(monkeypatch, status=200, body=None):
+def _openrouter(monkeypatch, status=200, body=None, delay=0.0):
     sent = []
 
-    def answer(request):
+    async def answer(request):
         sent.append(request)
+        await asyncio.sleep(delay)
         return httpx.Response(status, json=body or {"choices": [{"message": {"content": "từ OR"}}]})
 
     real = httpx.AsyncClient
@@ -114,3 +121,89 @@ def test_silence_from_every_model_is_reported_as_the_provider_being_down(monkeyp
     with pytest.raises(ServerError) as error:
         _ask()
     assert error.value.code == 503
+
+
+def test_the_whole_chain_stops_at_the_total_time_limit(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_fallback_models", "second,third")
+    monkeypatch.setattr(settings, "llm_timeout_seconds", 0.2)
+    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.3)
+    called = _gemini(monkeypatch, first="hang", second="hang", third="ok")
+    with pytest.raises(ServerError):
+        _ask()
+    assert called == ["first", "second"]
+
+
+def test_time_is_kept_back_for_openrouter(monkeypatch):
+    monkeypatch.setattr(settings, "llm_timeout_seconds", 5.0)
+    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.6)
+    monkeypatch.setattr(settings, "openrouter_reserve_seconds", 0.5)
+    called = _gemini(monkeypatch, first="hang", second="ok")
+    _openrouter(monkeypatch)
+    assert _ask() == "từ OR"
+    assert called == ["first"]
+
+
+def test_a_trickling_openrouter_is_cut_off(monkeypatch):
+    """httpx only limits the silence between two reads, not the whole answer."""
+    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.3)
+    _gemini(monkeypatch, first=_error(ServerError, 503), second=_error(ServerError, 503))
+    _openrouter(monkeypatch, delay=5)
+    started = time.monotonic()
+    with pytest.raises(ServerError):
+        _ask()
+    assert time.monotonic() - started < 2
+
+
+def test_one_request_shares_one_time_limit(monkeypatch):
+    """ReAct calls the model several times for one question."""
+    monkeypatch.setattr(settings, "llm_timeout_seconds", 0.2)
+    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.3)
+    called = _gemini(monkeypatch, first="hang", second="hang")
+
+    async def two_calls():
+        gemini_client.start_llm_budget()
+        for _ in range(2):
+            with pytest.raises(ServerError):
+                await gemini_client.GeminiClient("first").generate("chào")
+
+    asyncio.run(two_calls())
+    assert called == ["first", "second"]
+
+
+class _Down:
+    async def generate(self, **kwargs):
+        raise _error(ServerError, 503)
+
+
+CAFES = [
+    {"place_id": "a", "name": "My Green Coffee", "category": "Coffee shop", "distance_km": 0.156},
+    {"place_id": "b", "name": "Cà Phê Sông Hàn", "category": "Coffee shop", "distance_km": 1.24},
+]
+
+
+def _mmca(result):
+    agent = MMCAAgent()
+    agent.llm_client = _Down()
+    call = ToolCall(tool_name="find_nearby_places", arguments={}, result=result)
+    return asyncio.run(agent._synthesize_response("cà phê", [call]))
+
+
+def test_places_are_listed_when_no_model_can_write_the_answer():
+    text = _mmca(CAFES)
+    assert "**My Green Coffee** (Coffee shop), cách 160 m" in text
+    assert "**Cà Phê Sông Hàn** (Coffee shop), cách 1.2 km" in text
+
+
+def test_with_nothing_found_the_outage_is_still_an_error():
+    with pytest.raises(ServerError):
+        _mmca([{"error": "x"}])
+
+
+def test_react_lists_places_when_no_model_can_write_the_answer():
+    agent = ReActAgent()
+    agent.llm_client = _Down()
+    state = AgentState(query="cà phê")
+    state.add_step(ReActStep(step_number=1, thought="t", action="find_nearby_places", action_input={}, observation=CAFES))
+    text, ids = asyncio.run(agent._synthesize(state))
+    assert "My Green Coffee" in text
+    assert ids == ["a", "b"]
