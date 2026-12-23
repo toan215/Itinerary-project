@@ -177,7 +177,7 @@ async def find_nearby_places(
         SELECT place_id, name, category, lat, lng, rating, raw_data,
                ST_Distance(coordinates, {_POINT}) / 1000 AS distance_km
         FROM places_metadata
-        WHERE ST_DWithin(coordinates, {_POINT}, :meters) {category_filter}
+        WHERE ST_DWithin(coordinates, {_POINT}, :meters) AND is_published {category_filter}
         ORDER BY distance_km
         LIMIT :limit
         """,
@@ -278,6 +278,7 @@ async def get_nearby_by_relationship(
         JOIN places_metadata other
           ON other.place_id <> here.place_id
          AND ST_DWithin(other.coordinates, here.coordinates, :meters)
+         AND other.is_published
         WHERE here.place_id = :place_id
         ORDER BY distance_km
         LIMIT :limit
@@ -317,6 +318,7 @@ async def get_same_category_places(
         FROM places_metadata here
         JOIN places_metadata other
           ON other.category = here.category AND other.place_id <> here.place_id
+         AND other.is_published
         WHERE here.place_id = :place_id
         ORDER BY other.rating DESC NULLS LAST,
                  ST_Distance(other.coordinates, here.coordinates)
@@ -402,10 +404,15 @@ async def get_location_coordinates(location_name: str) -> tuple[float, float] | 
     return await _find_by_name("name ILIKE :pattern", {"pattern": _like(location_name)})
 
 
+# A shop is often named after the sight next to it; the sight is what people mean
+_SIGHTS = "('Tourist attraction', 'Historic site', 'Beach', 'Museum', 'Viewpoint', 'Market')"
+
+
 async def _find_by_name(condition: str, params: dict) -> tuple[float, float] | None:
     try:
         rows = await _fetch(
-            f"SELECT lat, lng FROM places_metadata WHERE {condition} ORDER BY length(name) LIMIT 1",
+            f"SELECT lat, lng FROM places_metadata WHERE is_published AND {condition} "
+            f"ORDER BY category IN {_SIGHTS} DESC NULLS LAST, length(name) LIMIT 1",
             params,
         )
     except Exception:

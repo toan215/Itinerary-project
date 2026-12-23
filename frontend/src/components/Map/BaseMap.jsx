@@ -15,6 +15,9 @@ import {
 
 const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN;
 
+// The places we show come from these sources, whose licences ask to be named
+const PLACES_CREDIT = "Địa điểm: © OpenStreetMap contributors, Overture Maps Foundation";
+
 const MODE_KEY = "localmate.map3d";
 
 const readMode = () => {
@@ -113,7 +116,7 @@ const BaseMap = ({ children, initialViewState, onReady, onClick }) => {
         initialViewState={{ ...initialViewState, pitch: is3d ? PITCH_3D : 0 }}
         maxPitch={is3d ? MAX_PITCH : 0}
         pixelRatio={clampPixelRatio(window.devicePixelRatio)}
-        attributionControl={{ compact: true }}
+        attributionControl={{ compact: true, customAttribution: PLACES_CREDIT }}
         style={{ width: "100%", height: "100%" }}
         onClick={onClick}
         onLoad={(event) => {

@@ -112,11 +112,12 @@ async def retrieve_context_text(
     category_intent = detect_category_intent(query)
     category_filter = CATEGORY_TO_DB.get(category_intent, []) if category_intent else []
 
-    # Search with JOIN to places_metadata
-    # Note: Use format string for embedding since SQLAlchemy param binding 
+    # Search with JOIN to places_metadata. The database keeps only the closest ones,
+    # so the boosts below re-order a short list instead of every place.
+    # Note: Use format string for embedding since SQLAlchemy param binding
     # doesn't work correctly with ::vector type casting
     sql = text(f"""
-        SELECT DISTINCT ON (e.place_id)
+        SELECT
             e.place_id,
             e.content_type,
             e.source_text,
@@ -128,20 +129,28 @@ async def retrieve_context_text(
         FROM place_text_embeddings e
         JOIN places_metadata m ON e.place_id = m.place_id
         WHERE 1 - (e.embedding <=> '{embedding_str}'::vector) > :threshold
-          AND m.name IS NOT NULL 
+          AND m.is_published
+          AND m.name IS NOT NULL
           AND m.name != ''
-        ORDER BY e.place_id, e.embedding <=> '{embedding_str}'::vector
+        ORDER BY e.embedding <=> '{embedding_str}'::vector
+        LIMIT :candidates
     """)
 
     results = await db.execute(sql, {
         "threshold": threshold,
+        "candidates": max(limit * 5, 50),
     })
 
     rows = results.fetchall()
 
     # Process and score results with category boosting
     scored_results = []
+    seen: set[str] = set()
     for r in rows:
+        # Rows come closest first, so the first one of a place is its best
+        if r.place_id in seen:
+            continue
+        seen.add(r.place_id)
         score = float(r.similarity)
         
         # Category boost (15%)
