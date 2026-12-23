@@ -74,3 +74,16 @@ def test_script_keeps_old_output_when_there_is_nothing_to_merge(tmp_path, monkey
     (tmp_path / "places.jsonl").write_text("old\n", encoding="utf-8")
     assert merge_places.main() == 1
     assert (tmp_path / "places.jsonl").read_text(encoding="utf-8") == "old\n"
+
+
+def test_checklist_keeps_town_names():
+    places = [place("Bảo tàng Chăm"), place("Chợ Hàn")]
+    wanted = ["Bảo tàng Đà Nẵng", "Chợ Hội An"]
+    assert build_report([], places, wanted)["checklist"] == {
+        "found": 0, "total": 2, "missing": wanted}
+
+
+def test_checklist_reads_danang_and_da_nang_alike():
+    places = [place("Danang Museum"), place("Nhà hàng Chợ Hội An")]
+    report = build_report([], places, ["Đà Nẵng Museum", "Chợ Hội An"])
+    assert report["checklist"]["missing"] == []

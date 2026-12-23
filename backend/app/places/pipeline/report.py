@@ -32,13 +32,13 @@ def _checklist(places: list[dict], names: list[str]) -> dict:
     """Which well-known names appear, as whole words, in the name of a published place."""
     # The spaces around both sides stop "sea" from matching inside "seaside"
     published = [
-        f" {normalize_name(name)} "
+        f" {normalize_name(name, keep_towns=True)} "
         for p in places
         if p["is_published"]
         for name in (p["name"], p.get("name_vi"))
         if name
     ]
-    wanted = [(name, needle) for name in names if (needle := normalize_name(name))]
+    wanted = [(name, needle) for name in names if (needle := normalize_name(name, keep_towns=True))]
     missing = [
         name for name, needle in wanted if not any(f" {needle} " in full for full in published)
     ]

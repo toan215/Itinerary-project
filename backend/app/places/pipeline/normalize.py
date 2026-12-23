@@ -4,19 +4,25 @@ import re
 import unicodedata
 
 # Words that say what kind of place it is or which town it is in, not which place it is
-_GENERIC = re.compile(
-    r"\b(?:nha hang|khach san|restaurant|da nang|ca phe|coffee|danang|hoi an|hotel|cafe|quan)\b"
-)
+_KINDS = "nha hang|khach san|restaurant|ca phe|coffee|hotel|cafe|quan"
+_GENERIC = re.compile(rf"\b(?:{_KINDS}|da nang|danang|hoi an)\b")
+_KIND_ONLY = re.compile(rf"\b(?:{_KINDS})\b")
 
 
-def normalize_name(name: str) -> str:
-    """Lower case, without accents, punctuation or generic words."""
+def normalize_name(name: str, keep_towns: bool = False) -> str:
+    """Lower case, without accents, punctuation or generic words.
+
+    keep_towns leaves town names in, for when "Chợ Hội An" must not mean any market.
+    """
     # NFD splits accents off their letters; "đ" has no such split
     decomposed = unicodedata.normalize("NFD", name.casefold().replace("đ", "d"))
     plain = "".join(c for c in decomposed if not unicodedata.combining(c))
     words = re.sub(r"[\W_]+", " ", unicodedata.normalize("NFC", plain)).split()
     full = " ".join(words)
-    specific = " ".join(_GENERIC.sub(" ", full).split())
+    if keep_towns:
+        full = re.sub(r"\bdanang\b", "da nang", full)
+    generic = _KIND_ONLY if keep_towns else _GENERIC
+    specific = " ".join(generic.sub(" ", full).split())
     # A name made only of generic words would otherwise become empty
     return specific or full
 
