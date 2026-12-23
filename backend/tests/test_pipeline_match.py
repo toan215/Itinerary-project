@@ -277,3 +277,22 @@ def test_spelling_variants_are_one_place(first, second, category):
 def test_a_beer_stall_is_not_every_beer_stall():
     a = _place("Bia Tô", "Bar")
     assert not same_place(a, _place("Bia Tô Lão Đại", "Bar", lat=16.0601))
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "category", "lat"),
+    [
+        ("Cơm Tấm - 3 Chị Em", "Cơm Tấm - 3 Cô Gái", "Restaurant", 16.0607),
+        ("Bánh Mì - 2 Cô Tiên", "Bánh Mì", "Restaurant", 16.0607),
+        ("Coffee - 1 Thoáng Hội An", "Coffee - 7 Kỳ Quan", "Coffee shop", 16.0607),
+        ("Mì Quảng - 45 Trần Phú", "Mì Quảng - 90 Lê Lợi", "Restaurant", 16.0604),
+        ("My Khe Beach Hotel", "My Khe Hostel", "Hotel", 16.0607),
+        ("Son Tra Hotel", "Son Tra Beach Resort", "Hotel", 16.0608),
+        ("Cam Thanh Homestay", "Cam Thanh Villa", "Guest house", 16.0608),
+        ("Tạp Hóa", "Tạp Hóa 37", None, 16.0601),
+        ("Nhà Nghỉ", "Nhà Nghỉ 24", "Guest house", 16.0601),
+        ("Cơm Tấm", "Cơm Tấm 68", "Restaurant", 16.0601),
+    ],
+)
+def test_generic_and_area_names_do_not_identify_a_place(first, second, category, lat):
+    assert not same_place(_place(first, category), _place(second, category, lat=lat))

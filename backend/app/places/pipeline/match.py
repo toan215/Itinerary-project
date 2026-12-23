@@ -37,7 +37,7 @@ def distance_m(a: Record, b: Record) -> float:
 _TYPE_WORDS = re.compile(
     r"\b(?:khach san|nha hang|ca phe|tra sua|can ho|sieu thi|hotel|hostel|homestay|villas?|"
     r"apartments?|resort|cafe|caphe|coffee|tea|restaurant|quan|tiem|ks|spa|massage|bar|"
-    r"kitchen|boutique|shop|store|beauty|workstation|cong ty|tnhh|and|the|kafe|hoian|pho hoi|"
+    r"kitchen|boutique|shop|store|beauty|workstation|cong ty|tnhh|nha nghi|tap hoa|and|the|kafe|hoian|pho hoi|"
     r"vietnam|viet nam)\b"
 )
 
@@ -45,7 +45,7 @@ _TYPE_WORDS = re.compile(
 # Dishes and everyday words that hundreds of names share; alone they identify no one
 _COMMON = frozenset(
     "mi quang banh bun cha ca com ga hai san cao lau pho oc nuong chay che bbq beach seafood "
-    "food vegan vegetarian hoa tai da nang may xe in nha an to va bia".split()
+    "food vegan vegetarian hoa tai da nang may xe in nha an to va bia tam".split()
 )
 
 
@@ -54,13 +54,37 @@ def _core(name: str) -> list[str]:
 
 
 # A street address or branch tacked on after a dash: "Cơm Gà Trần Tống - 107 Phạm Văn Nghị"
-_ADDRESS_TAIL = re.compile(r"(?<=\S)\s+[-–|,]\s*\d+\s+\D.*$")
+_ADDRESS_TAIL = re.compile(r"(?<=\S)\s+[-–|,]\s*(\d{2,})\s+\D.*$")
+
+# Neighbourhoods that any number of businesses name themselves after
+_AREAS = tuple(
+    set(area.split(" "))
+    for area in (
+        "my khe,son tra,cam thanh,cua dai,an bang,my an,hai chau,ngu hanh son,"
+        "cam an,cam chau,tan an,minh an,non nuoc"
+    ).split(",")
+)
 
 
 def _comparable(name: str) -> str:
     """The normalised name without an address tail or a booking chain's room code."""
     plain = normalize_name(_ADDRESS_TAIL.sub("", name))
     return " ".join(re.sub(r"\boyo \d+\b", " ", plain).split()) or plain
+
+
+def _identifying(words: set[str]) -> set[str]:
+    """The words that are neither a dish, an everyday word nor a neighbourhood."""
+    found = set()
+    for area in _AREAS:
+        if area <= words:
+            found |= area
+    return words - found - _COMMON
+
+
+def _other_address(a: str, b: str) -> bool:
+    """Both names give a street number and the numbers differ."""
+    tail_a, tail_b = _ADDRESS_TAIL.search(a), _ADDRESS_TAIL.search(b)
+    return bool(tail_a and tail_b) and tail_a[1] != tail_b[1]
 
 
 def _house_number_only(a: str, b: str) -> bool:
@@ -118,6 +142,8 @@ def same_place(a: Record, b: Record) -> bool:
     group_a, group_b = group(a.category), group(b.category)
     if group_a and group_b and group_a != group_b:
         return False
+    if _other_address(a.name, b.name):
+        return False
     name_a, name_b = _comparable(a.name), _comparable(b.name)
     # "Bé Ni 2" is another place than "Bé Ni", even when they share a phone
     if _markers(name_a) != _markers(name_b):
@@ -139,7 +165,7 @@ def same_place(a: Record, b: Record) -> bool:
     # Hotels add "Beach" freely; for a sight it is the whole point
     if group_a == group_b == "lodging":
         words_a, words_b = words_a - {"beach"} or words_a, words_b - {"beach"} or words_b
-    if both and words_a == words_b and len(words_a - _COMMON) >= 2:
+    if both and words_a == words_b and len(_identifying(words_a)) >= 2:
         return True
     if distance > SIMILAR_NAME_M:
         return False
@@ -149,7 +175,7 @@ def same_place(a: Record, b: Record) -> bool:
         return False
     short, long = sorted((words_a, words_b), key=len)
     # "Euro Star" is inside "Euro Star Riverside"; one shared word is too little
-    if short <= _COMMON:
+    if not _identifying(short):
         return False
     return short == long or (len(short) >= 2 and short <= long)
 
