@@ -186,8 +186,9 @@ def test_different_places_stay_apart(first, second):
 
 
 def test_shared_core_name_needs_to_be_close_and_categorised():
-    a = _place("Euro Star", "Hotel")
-    assert not same_place(a, _place("Euro Star Resort", "Hotel", lat=16.0607))
+    a = _place("Monaco", "Hotel")
+    # one word is too little to reach past 50 m
+    assert not same_place(a, _place("Monaco Resort Hoi An Beach", "Hotel", lat=16.0607))
     assert not same_place(a, _place("Euro Star Travel", None, lat=16.0601))
 
 
@@ -222,3 +223,40 @@ def test_identical_names_with_a_shared_phone_match_at_150_m():
     phones = ("84905000111",)
     a = _place("The Coffee", phones=phones)
     assert same_place(a, _place("The Coffee", lat=16.06135, phones=phones))
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "category"),
+    [
+        ("Dhaba", "Dhaba 28", "Restaurant"),
+        ("Green Coffee", "Green Coffee 165", "Coffee shop"),
+        ("Dalky", "Dalky Kafe", "Coffee shop"),
+        ("Orange House Apartment", "OYO 475 Orange House", "Guest house"),
+        ("Cơm gà Trần Tống", "Cơm Gà Trần Tống - 107 Phạm Văn Nghị", "Restaurant"),
+        ("Seavitel", "Seavitel Beach Hotel - DaNang", "Hotel"),
+        ("Victoria Hoi An Beach Resort and Spa", "Khách Sạn Victoria, Hội An", "Hotel"),
+    ],
+)
+def test_extra_wording_does_not_split_one_place(first, second, category):
+    assert same_place(_place(first, category), _place(second, category, lat=16.0601))
+
+
+def test_two_distinctive_words_match_at_80_m():
+    a = _place("Lemon Tree Boutique Hotel", "Hotel")
+    assert same_place(a, _place("Lemon Tree Hotel Resort", "Hotel", lat=16.0607))
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "category", "lat"),
+    [
+        ("Bé Ni", "Bé Ni 2", "Restaurant", 16.0601),
+        ("Dhaba", "Dhaba 28", "Restaurant", 16.0604),
+        ("Bún chả cá Hờn", "Bún chả cá 109", "Restaurant", 16.0601),
+        ("Hoa Binh Hotel", "Hoa Binh Hostel", "Hotel", 16.0607),
+        ("Bún Chả Cá Bà Lữ", "Bún Chả Cá Bà Ân", "Restaurant", 16.0601),
+        ("An Bang Beach Hideaway", "An Bang Beach Holidays", "Hotel", 16.0601),
+        ("My Khe Beach", "My Khe", "Beach", 16.0607),
+    ],
+)
+def test_extra_wording_rules_keep_neighbours_apart(first, second, category, lat):
+    assert not same_place(_place(first, category), _place(second, category, lat=lat))

@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from functools import lru_cache
 
 # Words that say what kind of place it is or which town it is in, not which place it is
 _KINDS = "nha hang|khach san|restaurant|ca phe|coffee|hotel|cafe|quan"
@@ -9,6 +10,7 @@ _GENERIC = re.compile(rf"\b(?:{_KINDS}|da nang|danang|hoi an)\b")
 _KIND_ONLY = re.compile(rf"\b(?:{_KINDS})\b")
 
 
+@lru_cache(maxsize=None)
 def normalize_name(name: str, keep_towns: bool = False) -> str:
     """Lower case, without accents, punctuation or generic words.
 

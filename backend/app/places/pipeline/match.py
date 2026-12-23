@@ -13,6 +13,8 @@ SAME_NAME_M = 100
 SIMILAR_NAME_M = 50
 SIMILARITY = 0.85
 PHONE_M = 200
+OWN_SIMILARITY = 0.8
+HOUSE_NUMBER_M = 30
 
 _SOURCE_RANK = {"osm": 0, "overture": 1, "foursquare": 2}
 # About 320 m in Da Nang, more than the widest match distance, so the eight
@@ -35,7 +37,8 @@ def distance_m(a: Record, b: Record) -> float:
 _TYPE_WORDS = re.compile(
     r"\b(?:khach san|nha hang|ca phe|tra sua|can ho|sieu thi|hotel|hostel|homestay|villas?|"
     r"apartments?|resort|cafe|caphe|coffee|tea|restaurant|quan|tiem|ks|spa|massage|bar|"
-    r"kitchen|boutique|shop|store|beauty|workstation|cong ty|tnhh|and|the)\b"
+    r"kitchen|boutique|shop|store|beauty|workstation|cong ty|tnhh|and|the|kafe|hoian|pho hoi|"
+    r"vietnam|viet nam)\b"
 )
 
 
@@ -50,11 +53,49 @@ def _core(name: str) -> list[str]:
     return _TYPE_WORDS.sub(" ", name).split()
 
 
+# A street address or branch tacked on after a dash: "Cơm Gà Trần Tống - 107 Phạm Văn Nghị"
+_ADDRESS_TAIL = re.compile(r"(?<=\S)\s+[-–|,]\s*\d+\s+\D.*$")
+
+
+def _comparable(name: str) -> str:
+    """The normalised name without an address tail or a booking chain's room code."""
+    plain = normalize_name(_ADDRESS_TAIL.sub("", name))
+    return " ".join(re.sub(r"\boyo \d+\b", " ", plain).split()) or plain
+
+
+def _house_number_only(a: str, b: str) -> bool:
+    """One name is the other plus a street number; "Bé Ni 2" is a branch, not a number."""
+    short, long = sorted((a.split(), b.split()), key=len)
+    extra = [w for w in long if w not in short]
+    return (
+        len(long) == len(short) + 1
+        and len(extra) == 1
+        and extra[0].isdigit()
+        and int(extra[0]) >= 10
+        and bool(_core(" ".join(short)))
+        and not set(_core(" ".join(short))) <= _COMMON
+    )
+
+
 def _markers(name: str) -> list[str]:
     """Numbers, and a closing single letter: "Tower A" and "Tower B" are two places."""
     words = name.split()
     last = words[-1:] if len(words) > 1 and len(words[-1]) == 1 else []
     return re.findall(r"\d+", name) + last
+
+
+def _alike(a: str, b: str) -> float:
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def _own_alike(a: list[str], b: list[str]) -> bool:
+    """The part that is not a dish or a common word must be alike too.
+
+    Without this "Bún Chả Cá Bà Lữ" and "Bún Chả Cá Bà Ân" are nearly the same string.
+    """
+    own_a = "".join(w for w in a if w not in _COMMON)
+    own_b = "".join(w for w in b if w not in _COMMON)
+    return _alike(own_a, own_b) >= OWN_SIMILARITY
 
 
 def _related(a: list[str], b: list[str]) -> bool:
@@ -75,10 +116,11 @@ def same_place(a: Record, b: Record) -> bool:
     group_a, group_b = group(a.category), group(b.category)
     if group_a and group_b and group_a != group_b:
         return False
-    name_a, name_b = normalize_name(a.name), normalize_name(b.name)
+    name_a, name_b = _comparable(a.name), _comparable(b.name)
     # "Bé Ni 2" is another place than "Bé Ni", even when they share a phone
     if _markers(name_a) != _markers(name_b):
-        return False
+        # A street number on one sign only, when the two are next door to each other
+        return distance <= HOUSE_NUMBER_M and _house_number_only(name_a, name_b)
     core_a, core_b = _core(name_a), _core(name_b)
     # One owner often lists a cafe and a laundry under the same number
     unnamed = not name_a or not name_b
@@ -90,13 +132,20 @@ def same_place(a: Record, b: Record) -> bool:
         return False
     if name_a == name_b:
         return True
+    both = bool(group_a and group_b and core_a and core_b)
+    words_a, words_b = set(core_a), set(core_b)
+    # Hotels add "Beach" freely; for a sight it is the whole point
+    if group_a == group_b == "lodging":
+        words_a, words_b = words_a - {"beach"} or words_a, words_b - {"beach"} or words_b
+    if both and words_a == words_b and len(words_a - _COMMON) >= 2:
+        return True
     if distance > SIMILAR_NAME_M:
         return False
-    if SequenceMatcher(None, name_a, name_b).ratio() >= SIMILARITY:
+    if _alike(name_a, name_b) >= SIMILARITY and _own_alike(core_a, core_b):
         return True
-    if not (group_a and group_b and core_a and core_b):
+    if not both:
         return False
-    short, long = sorted((set(core_a), set(core_b)), key=len)
+    short, long = sorted((words_a, words_b), key=len)
     # "Euro Star" is inside "Euro Star Riverside"; one shared word is too little
     if short <= _COMMON:
         return False
