@@ -54,7 +54,7 @@ class ChatRequest(BaseModel):
     model: str | None = Field(
         None,
         description=f"Model name. Defaults: Google={settings.default_gemini_model}, MegaLLM={settings.default_megallm_model}",
-        examples=["gemini-3.8-flash"],
+        examples=["gemini-3.6-flash"],
     )
     react_mode: bool = Field(
         default=False,
@@ -311,7 +311,7 @@ Chat with the Multi-Modal Contextual Agent (MMCA).
 - History is automatically injected into the agent prompt
 
 ## LLM Providers
-- **Google**: Gemini models (gemini-3.8-flash, etc.)
+- **Google**: Gemini models (gemini-3.6-flash, etc.)
 - **MegaLLM**: DeepSeek models (deepseek-r1-distill-llama-70b, etc.)
 
 ## Examples

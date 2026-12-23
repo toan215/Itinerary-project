@@ -40,7 +40,7 @@ Use the `/api/v1/chat` endpoint in Swagger to test:
 
 - **Framework**: FastAPI
 - **Database**: Supabase (PostgreSQL + PostGIS + pgvector)
-- **LLM**: Gemini (`gemini-3.8-flash` by default), MegaLLM optional
+- **LLM**: Gemini (`gemini-3.6-flash` by default), MegaLLM optional
 - **Embeddings**: `gemini-embedding-2`, 768 dimensions
 - **Data**: © OpenStreetMap contributors (ODbL)
 

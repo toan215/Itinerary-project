@@ -28,9 +28,9 @@ class Settings(BaseSettings):
     megallm_base_url: str = "https://ai.megallm.io/v1"
 
     # Default model configs (can be overridden per request)
-    default_gemini_model: str = "gemini-3.8-flash"
+    default_gemini_model: str = "gemini-3.6-flash"
     # Tried in order when the model above is down or silent (comma separated)
-    gemini_fallback_models: str = "gemini-3.7-flash,gemini-3.6-flash"
+    gemini_fallback_models: str = "gemini-3.8-flash,gemini-3.7-flash"
     llm_timeout_seconds: float = 20.0
 
     # OpenRouter answers when no Gemini model does; off without a key
