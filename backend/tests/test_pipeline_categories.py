@@ -211,3 +211,10 @@ def test_business_names_with_heritage_words_are_not_sights(name):
 )
 def test_heritage_names_still_count(name):
     assert from_overture(["historic_site"], "historic_site", name) == "Historic site"
+
+
+@pytest.mark.parametrize(
+    "name", ["Chùa Quán Thế Âm", "Miếu Bà Quán Khái", "Nhà thờ Lăng Cô", "Đình làng Bàu Cạn"]
+)
+def test_a_leading_temple_word_outweighs_a_business_word(name):
+    assert from_overture(["historic_site"], "historic_site", name) == "Historic site"
