@@ -45,7 +45,7 @@ _TYPE_WORDS = re.compile(
 # Dishes and everyday words that hundreds of names share; alone they identify no one
 _COMMON = frozenset(
     "mi quang banh bun cha ca com ga hai san cao lau pho oc nuong chay che bbq beach seafood "
-    "food vegan vegetarian hoa tai da nang may xe in nha an to va".split()
+    "food vegan vegetarian hoa tai da nang may xe in nha an to va bia".split()
 )
 
 
@@ -89,12 +89,14 @@ def _alike(a: str, b: str) -> float:
 
 
 def _own_alike(a: list[str], b: list[str]) -> bool:
-    """The part that is not a dish or a common word must be alike too.
+    """What is left after the dish and common words both names use must be alike too.
 
     Without this "Bún Chả Cá Bà Lữ" and "Bún Chả Cá Bà Ân" are nearly the same string.
     """
-    own_a = "".join(w for w in a if w not in _COMMON)
-    own_b = "".join(w for w in b if w not in _COMMON)
+    # Only words both use are dropped, so "hoamy" still equals "hoa my"
+    shared = set(a) & set(b) & _COMMON
+    own_a = "".join(w for w in a if w not in shared)
+    own_b = "".join(w for w in b if w not in shared)
     return _alike(own_a, own_b) >= OWN_SIMILARITY
 
 

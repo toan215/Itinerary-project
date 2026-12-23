@@ -260,3 +260,20 @@ def test_two_distinctive_words_match_at_80_m():
 )
 def test_extra_wording_rules_keep_neighbours_apart(first, second, category, lat):
     assert not same_place(_place(first, category), _place(second, category, lat=lat))
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "category"),
+    [
+        ("hoamy II Hotel", "Hoa My II", "Hotel"),
+        ("ANs - Vegeterian Cuisine", "AN's Vegetarian Cuisine", "Restaurant"),
+        ("Coica Be Van", "Gỏi Cá Bé Vân", "Restaurant"),
+    ],
+)
+def test_spelling_variants_are_one_place(first, second, category):
+    assert same_place(_place(first, category), _place(second, category, lat=16.0601))
+
+
+def test_a_beer_stall_is_not_every_beer_stall():
+    a = _place("Bia Tô", "Bar")
+    assert not same_place(a, _place("Bia Tô Lão Đại", "Bar", lat=16.0601))
