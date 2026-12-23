@@ -46,6 +46,11 @@ def test_osm_kinds(tags, expected):
     assert from_osm(tags) == expected
 
 
+def test_osm_historic_does_not_turn_a_business_into_a_sight():
+    assert from_osm({"amenity": "bank", "historic": "building"}) is None
+    assert from_osm({"amenity": "bank", "historic": "memorial"}) is None
+
+
 def test_overture_uses_the_most_specific_known_code():
     assert from_overture(["food_and_drink", "restaurant", "seafood_restaurant"], None) == "Seafood restaurant"
     assert from_overture(["food_and_drink", "non_alcoholic_beverage_venue", "coffee_shop"], "coffee_shop") == "Coffee shop"

@@ -26,7 +26,6 @@ _OSM = {
     ("shop", "mall"): "Shopping mall",
     ("shop", "massage"): "Spa",
     ("historic", "archaeological_site"): "Historic site",
-    ("historic", "building"): "Historic site",
     ("historic", "castle"): "Historic site",
     ("historic", "citywalls"): "Historic site",
     ("historic", "fort"): "Historic site",
@@ -162,7 +161,10 @@ def from_osm(tags: dict) -> str | None:
     category = to_category(tags)
     if category:
         return category
-    return next((_OSM[item] for item in tags.items() if item in _OSM), None)
+    # A bank, shop or office in an old building is not a sight
+    in_use = any(key in tags for key in ("amenity", "shop", "office"))
+    items = (item for item in tags.items() if not (in_use and item[0] == "historic"))
+    return next((_OSM[item] for item in items if item in _OSM), None)
 
 
 def from_overture(hierarchy: list[str], basic: str | None) -> str | None:
