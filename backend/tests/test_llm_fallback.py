@@ -106,3 +106,11 @@ def test_without_an_openrouter_key_the_gemini_error_is_raised(monkeypatch):
     _gemini(monkeypatch, first=_error(ServerError, 503), second=_error(ServerError, 503))
     with pytest.raises(ServerError):
         _ask()
+
+
+def test_silence_from_every_model_is_reported_as_the_provider_being_down(monkeypatch):
+    """main.py turns APIError into a 502; a bare TimeoutError became a 500."""
+    _gemini(monkeypatch, first="hang", second="hang")
+    with pytest.raises(ServerError) as error:
+        _ask()
+    assert error.value.code == 503

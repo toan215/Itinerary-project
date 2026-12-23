@@ -7,7 +7,7 @@ import re
 
 import httpx
 from google import genai
-from google.genai.errors import APIError
+from google.genai.errors import APIError, ServerError
 
 from app.core.config import settings
 from app.shared.integrations import openrouter_client
@@ -38,7 +38,11 @@ async def generate_content(model: str, contents, config: dict | None = None):
         except (TimeoutError, httpx.TransportError) as exc:
             last_error = exc
         logger.warning("Gemini model %s did not answer: %r", name, last_error)
-    raise last_error
+    if isinstance(last_error, APIError):
+        raise last_error
+    # Silence is an outage too: callers and main.py only know APIError
+    message = f"No Gemini model answered: {last_error!r}"
+    raise ServerError(503, {"error": {"code": 503, "message": message, "status": "UNAVAILABLE"}}) from last_error
 
 
 class GeminiClient:
