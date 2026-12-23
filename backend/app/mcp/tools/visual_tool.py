@@ -7,14 +7,12 @@ from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 
 import httpx
-from google import genai
 from google.genai import types
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.mcp.tools.text_tool import retrieve_context_text
-
-client = genai.Client(api_key=settings.google_api_key)
+from app.shared.integrations.gemini_client import generate_content
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 PUBLIC_PATH = "/storage/v1/object/public/"
@@ -76,9 +74,9 @@ async def fetch_image(url: str) -> bytes | None:
 
 
 async def describe_image(image_bytes: bytes, mime_type: str) -> str:
-    response = await client.aio.models.generate_content(
-        model=settings.default_gemini_model,
-        contents=[types.Part.from_bytes(data=image_bytes, mime_type=mime_type), DESCRIBE_PROMPT],
+    response = await generate_content(
+        settings.default_gemini_model,
+        [types.Part.from_bytes(data=image_bytes, mime_type=mime_type), DESCRIBE_PROMPT],
     )
     return (response.text or "").strip()
 

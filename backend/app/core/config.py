@@ -29,6 +29,15 @@ class Settings(BaseSettings):
 
     # Default model configs (can be overridden per request)
     default_gemini_model: str = "gemini-3.8-flash"
+    # Tried in order when the model above is down or silent (comma separated)
+    gemini_fallback_models: str = "gemini-3.7-flash,gemini-3.6-flash"
+    llm_timeout_seconds: float = 20.0
+
+    # OpenRouter answers when no Gemini model does; off without a key
+    openrouter_api_key: str | None = None
+    openrouter_models: str = (
+        "google/gemma-4-31b-it:free,z-ai/glm-5.3:free,nvidia/nemotron-3-ultra-550b-a55b:free"
+    )
     default_megallm_model: str = "deepseek-ai/deepseek-v3.1-terminus"
     embedding_model: str = "gemini-embedding-2"
     embedding_dimensions: int = 768

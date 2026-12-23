@@ -1,14 +1,44 @@
 """Gemini client for LLM operations using Google GenAI."""
 
+import asyncio
 import json
+import logging
 import re
 
+import httpx
 from google import genai
+from google.genai.errors import APIError
 
 from app.core.config import settings
+from app.shared.integrations import openrouter_client
+
+logger = logging.getLogger(__name__)
+
+# The model is gone, over quota or broken: another one may answer. A bad key or request will not.
+_TRY_NEXT = {404, 408, 429}
 
 # Initialize Google GenAI client
 client = genai.Client(api_key=settings.google_api_key)
+
+
+async def generate_content(model: str, contents, config: dict | None = None):
+    """Ask `model`, then each fallback model, until one answers in time."""
+    fallbacks = [name.strip() for name in settings.gemini_fallback_models.split(",") if name.strip()]
+    last_error: Exception | None = None
+    for name in dict.fromkeys([model, *fallbacks]):
+        try:
+            return await asyncio.wait_for(
+                client.aio.models.generate_content(model=name, contents=contents, config=config),
+                timeout=settings.llm_timeout_seconds,
+            )
+        except APIError as exc:
+            if exc.code not in _TRY_NEXT and exc.code < 500:
+                raise
+            last_error = exc
+        except (TimeoutError, httpx.TransportError) as exc:
+            last_error = exc
+        logger.warning("Gemini model %s did not answer: %r", name, last_error)
+    raise last_error
 
 
 class GeminiClient:
@@ -39,11 +69,7 @@ class GeminiClient:
         if system_instruction:
             config["system_instruction"] = system_instruction
 
-        response = client.models.generate_content(
-            model=self.model,
-            contents=messages,
-            config=config,
-        )
+        response = await generate_content(self.model, messages, config)
         return response.text
 
     async def generate(
@@ -67,11 +93,16 @@ class GeminiClient:
         if system_instruction:
             config["system_instruction"] = system_instruction
 
-        response = client.models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config=config,
-        )
+        try:
+            response = await generate_content(self.model, prompt, config)
+        except (APIError, TimeoutError, httpx.TransportError) as exc:
+            if not settings.openrouter_api_key or (isinstance(exc, APIError) and exc.code in (400, 401, 403)):
+                raise
+            try:
+                return await openrouter_client.generate(prompt, temperature, system_instruction)
+            except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as fallback_error:
+                logger.warning("OpenRouter did not answer either: %r", fallback_error)
+                raise exc
         return response.text
 
     async def parse_tool_calls(self, user_message: str, available_tools: list[dict]) -> dict:
