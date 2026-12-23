@@ -60,6 +60,7 @@ Làm theo đúng thứ tự:
    | `GOOGLE_API_KEY` | ở bước 2 |
    | `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID` | OAuth Client ID (cùng một giá trị) |
    | `JWT_SECRET` | chuỗi ngẫu nhiên từ 32 ký tự |
+   | `VITE_MAPBOX_TOKEN` | token công khai của Mapbox, giới hạn theo địa chỉ web; thiếu thì không hiện bản đồ |
 
    Không đặt `VITE_API_URL`: frontend tự gọi backend trên cùng tên miền.
    Cũng không cần `CORS_ORIGINS`.
