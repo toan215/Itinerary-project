@@ -1,0 +1,92 @@
+from app.places.pipeline.match import cluster, distance_m, same_place
+from app.places.pipeline.record import Record
+
+
+def rec(name, lat=16.0600, source="osm", sid="1", category="Restaurant", phones=(), lng=108.22):
+    return Record(source, sid, name, lat, lng, "x", category=category, phones=phones)
+
+
+def ids(groups):
+    return [[r.source_id for r in g] for g in groups]
+
+
+def test_distance_is_in_metres():
+    assert 110 < distance_m(rec("A"), rec("A", lat=16.0610)) < 112
+
+
+def test_same_name_nearby_matches():
+    assert same_place(rec("Quán Bé Ni"), rec("Bé Ni", lat=16.0605, source="overture"))
+
+
+def test_close_spelling_matches_only_very_near():
+    assert same_place(rec("Madame Lan"), rec("Madam Lan", lat=16.0603))
+    assert not same_place(rec("Madame Lan"), rec("Madam Lan", lat=16.0606))
+
+
+def test_chain_branches_stay_apart():
+    assert not same_place(rec("Highlands Coffee"), rec("Highlands Coffee", lat=16.0627))
+
+
+def test_numbered_name_is_another_place():
+    assert not same_place(rec("Bé Ni"), rec("Bé Ni 2", lat=16.0601))
+
+
+def test_numbered_name_is_another_place_even_with_one_phone():
+    phone = ("84905123456",)
+    assert not same_place(rec("Bé Ni", phones=phone), rec("Bé Ni 2", lat=16.0601, phones=phone))
+
+
+def test_empty_normalised_names_do_not_match():
+    assert not same_place(rec("!!!"), rec("???", source="overture"))
+
+
+def test_empty_normalised_names_still_match_by_phone():
+    phone = ("84905123456",)
+    assert same_place(rec("!!!", phones=phone), rec("???", phones=phone))
+
+
+def test_cafe_and_hotel_with_one_name_stay_apart():
+    assert not same_place(rec("An", category="Coffee shop"), rec("An", category="Hotel"))
+
+
+def test_unknown_category_does_not_block_a_match():
+    assert same_place(rec("An", category=None), rec("An", category="Hotel"))
+
+
+def test_shared_phone_matches_different_spelling():
+    phone = ("84905123456",)
+    assert same_place(
+        rec("Ni Seafood", phones=phone), rec("Hải sản Bé Ni", lat=16.0610, phones=phone)
+    )
+
+
+def test_clusters_do_not_chain_and_ignore_input_order():
+    a, b, c = rec("A", sid="1"), rec("A", lat=16.0608, sid="2"), rec("A", lat=16.0616, sid="3")
+    assert ids(cluster([c, b, a])) == [["1", "2"], ["3"]]
+
+
+def test_cluster_orders_by_source_rank():
+    records = [rec("A", source=s, sid=s) for s in ("foursquare", "overture", "osm")]
+    assert ids(cluster(records)) == [["osm", "overture", "foursquare"]]
+
+
+def test_phone_match_is_found_across_grid_cells():
+    # ~199 m apart, at many offsets from the cell borders, along both axes
+    phone = ("84905123456",)
+    for step in range(30):
+        shift = step * 0.0001
+        for dlat, dlng in ((0.00179, 0), (0, 0.00186), (-0.00179, 0), (0, -0.00186)):
+            a = rec("X", lat=16.06 + shift, lng=108.22 + shift, sid="1", phones=phone)
+            b = rec("Y", lat=a.lat + dlat, lng=a.lng + dlng, sid="2", phones=phone)
+            assert 190 < distance_m(a, b) <= 200
+            assert ids(cluster([a, b])) == [["1", "2"]]
+
+
+def test_first_cluster_wins_when_two_match():
+    # 3 is 78 m from both; the cell of 2 is visited before the cell of 1
+    records = [
+        rec("A", lat=16.0595, sid="1"),
+        rec("A", lat=16.0581, sid="2"),
+        rec("A", lat=16.0588, sid="3"),
+    ]
+    assert ids(cluster(records)) == [["1", "3"], ["2"]]
