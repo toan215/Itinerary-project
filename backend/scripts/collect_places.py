@@ -25,14 +25,19 @@ DATA_DIR = BACKEND / "data" / "places"
 SOURCES = ("osm", "overture", "foursquare")
 
 
-def collect(source: str, foursquare_file: Path) -> list[Record] | None:
-    """Records from one source, or None when there is nothing to collect from."""
+def collect(source: str, foursquare_file: Path, required: bool) -> list[Record] | None:
+    """Records from one source, or None when there is nothing to collect from.
+
+    A required Foursquare file, one the user named, must exist.
+    """
     if source == "osm":
         with httpx.Client() as client:
             return osm_source.fetch(client)
     if source == "overture":
         return overture_source.fetch(DATA_DIR / "downloads")
     if not foursquare_file.exists():
+        if required:
+            raise FileNotFoundError(f"no export at {foursquare_file}")
         return None
     return foursquare_source.load(foursquare_file)
 
@@ -51,7 +56,7 @@ def main() -> int:
     failed = False
     for source in dict.fromkeys(args.source or SOURCES):
         try:
-            records = collect(source, foursquare_file)
+            records = collect(source, foursquare_file, required=args.foursquare_file is not None)
             if records is None:
                 print(f"{source}: skipped, no export at {foursquare_file}")
                 continue

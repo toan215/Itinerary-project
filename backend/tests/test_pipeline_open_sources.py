@@ -116,3 +116,33 @@ def test_overture_reads_the_vietnamese_name():
     names = {"primary": "A", "common": [["en", "A"], ["vi", "Á"]]}
     [r] = overture_source.parse([{**FEATURE, "properties": {**FEATURE["properties"], "names": names}}])
     assert r.name_vi == "Á"
+
+
+def writing(*features):
+    """A stand-in for the CLI that writes the features to the output file."""
+    def run(command, check):
+        output = Path(command[command.index("-o") + 1])
+        output.write_text("".join(json.dumps(f) + "\n" for f in features), encoding="utf-8")
+
+    return run
+
+
+def test_overture_fetch_refuses_an_area_without_records(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", writing())
+    with pytest.raises(ValueError, match="no records for da_nang"):
+        overture_source.fetch(tmp_path)
+
+
+def test_overture_fetch_prints_the_count_of_each_area(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(subprocess, "run", writing(CLI_FEATURE))
+    overture_source.fetch(tmp_path)
+    out = capsys.readouterr().out
+    assert "da_nang: 1 records" in out
+    assert "hoi_an: 1 records" in out
+
+
+def test_foursquare_export_may_start_with_a_byte_order_mark(tmp_path):
+    path = tmp_path / "export.jsonl"
+    row = {"fsq_place_id": "f1", "name": "A", "latitude": 16.06, "longitude": 108.22}
+    path.write_text(json.dumps(row), encoding="utf-8-sig")
+    assert [r.source_id for r in foursquare_source.load(path)] == ["f1"]

@@ -1,4 +1,5 @@
 from app.places.pipeline.match import cluster, distance_m, same_place
+from app.places.pipeline.merge import merge
 from app.places.pipeline.record import Record
 
 
@@ -90,3 +91,25 @@ def test_first_cluster_wins_when_two_match():
         rec("A", lat=16.0588, sid="3"),
     ]
     assert ids(cluster(records)) == [["1", "3"], ["2"]]
+
+
+def test_uncategorised_record_never_leads_or_joins_two_kinds():
+    phone = ("84905123456",)
+    records = [
+        rec(name, lat=lat, source="overture", sid=sid, category=category, phones=phone)
+        for sid, name, category, lat in (
+            ("1", "Công ty ABC", None, 16.0600),
+            ("2", "Biển Xanh Hotel", "Hotel", 16.0605),
+            ("3", "Nhà hàng Sóng", "Restaurant", 16.0610),
+        )
+    ]
+    places = [merge(g) for g in cluster(records)]
+    assert [[sid for _, sid in p["sources"]] for p in places] == [["2", "1"], ["3"]]
+    assert "Công ty ABC" not in [p["name"] for p in places if p["is_published"]]
+
+
+def test_shared_phone_does_not_match_across_category_groups():
+    phone = ("84905123456",)
+    assert not same_place(
+        rec("An", category="Hotel", phones=phone), rec("An", category="Restaurant", phones=phone)
+    )

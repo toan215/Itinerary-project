@@ -9,7 +9,7 @@ import time
 import httpx
 
 from app.places.osm import _address
-from app.places.pipeline.areas import AREAS
+from app.places.pipeline.areas import AREAS, in_areas
 from app.places.pipeline.categories import from_osm
 from app.places.pipeline.normalize import normalize_phone
 from app.places.pipeline.record import Record
@@ -57,12 +57,12 @@ def _raw_category(tags: dict) -> str:
 
 
 def _record(element: dict) -> Record | None:
-    """Convert one element. Returns None when it has no name or no position."""
+    """Convert one element. Returns None when it has no name or is outside the areas."""
     tags = element.get("tags") or {}
     name = tags.get("name") or tags.get("name:vi")
     position = element.get("center") or element
     lat, lng = position.get("lat"), position.get("lon")
-    if not name or lat is None or lng is None:
+    if not name or lat is None or lng is None or not in_areas(lat, lng):
         return None
 
     phones = _values(tags, ("phone", "contact:phone", "contact:mobile"), r"[;,/]")
@@ -114,8 +114,15 @@ def _ask(client: httpx.Client, query: str) -> dict:
 
 
 def fetch(client: httpx.Client) -> list[Record]:
-    """Records from every area. An element in two areas appears once."""
+    """Records from every area. An element in two areas appears once.
+
+    Raises ValueError when an area has none.
+    """
     records = {}
-    for bbox in AREAS.values():
-        records.update({r.source_id: r for r in parse(_ask(client, build_query(bbox)))})
+    for area, bbox in AREAS.items():
+        found = parse(_ask(client, build_query(bbox)))
+        if not found:
+            raise ValueError(f"no records for {area}")
+        print(f"  {area}: {len(found)} records")
+        records.update({r.source_id: r for r in found})
     return list(records.values())

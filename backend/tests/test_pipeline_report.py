@@ -18,7 +18,8 @@ def test_estimate_and_overlap():
                "name": "X", "websites": ["https://x.vn"], "lat": 16.06, "lng": 108.22}]
     report = build_report([], places, ["Sea", "Cầu Rồng"])
     assert report["overlap"]["osm+overture"] == 1
-    assert report["estimate"] == 2  # (1+1)(2+1)/(1+1)-1
+    assert report["estimate"] == 1  # (1+1)(1+1)/(1+1)-1
+    assert report["overlap"] == {"osm+overture": 1}
     assert report["checklist"] == {"found": 1, "total": 2, "missing": ["Cầu Rồng"]}
 
 
@@ -46,7 +47,7 @@ def test_counts():
     assert report["records_by_source"] == {"osm": 1}
     assert (report["places"], report["published"], report["website"]) == (2, 1, 1)
     assert report["by_category"] == {"Cafe": 1, "none": 1}
-    assert report["cells"] == {"16.06,108.22": 1, "16.07,108.22": 1}
+    assert report["cells"] == {"16.06,108.22": 1}
     assert report["unmapped"] == {}
 
 
@@ -87,3 +88,14 @@ def test_checklist_reads_danang_and_da_nang_alike():
     places = [place("Danang Museum"), place("Nhà hàng Chợ Hội An")]
     report = build_report([], places, ["Đà Nẵng Museum", "Chợ Hội An"])
     assert report["checklist"]["missing"] == []
+
+
+def test_uncategorised_records_do_not_move_the_coverage_numbers():
+    both = (("osm", "1"), ("overture", "a"))
+    noise = [place("X", sources=(("overture", str(i)),), category=None, published=False, lat=16.08)
+             for i in range(50)]
+    report = build_report([], [place("A", sources=both), *noise], [])
+    assert report["overlap"] == {"osm+overture": 1}
+    assert report["estimate"] == 1
+    assert report["cells"] == {"16.06,108.22": 1}
+    assert (report["places"], report["by_category"]) == (51, {"none": 50, "Cafe": 1})

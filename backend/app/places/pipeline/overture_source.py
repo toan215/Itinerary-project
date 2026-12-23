@@ -76,10 +76,17 @@ def _download(bbox: tuple[float, float, float, float], path: Path) -> list[Recor
 
 
 def fetch(workdir: Path) -> list[Record]:
-    """Records from every area, downloaded into workdir. A place in two areas appears once."""
+    """Records from every area, downloaded into workdir. A place in two areas appears once.
+
+    Raises ValueError when an area has none.
+    """
     workdir.mkdir(parents=True, exist_ok=True)
     records = {}
     for area, bbox in AREAS.items():
         path = workdir / f"overture_{area}.geojsonseq"
-        records.update({r.source_id: r for r in _download(bbox, path)})
+        found = _download(bbox, path)
+        if not found:
+            raise ValueError(f"no records for {area}")
+        print(f"  {area}: {len(found)} records")
+        records.update({r.source_id: r for r in found})
     return list(records.values())

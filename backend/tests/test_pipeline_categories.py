@@ -154,3 +154,11 @@ def test_every_mapped_category_has_a_group():
     assert group("Shopping mall") == "shopping"
     assert group("Spa") == "service"
     assert group("Transport") == "transport"
+
+
+def test_osm_historic_place_of_worship_is_a_sight():
+    assert from_osm({"amenity": "place_of_worship", "historic": "monument"}) == "Historic site"
+
+
+def test_osm_historic_school_is_not_a_sight():
+    assert from_osm({"amenity": "school", "historic": "monument"}) is None

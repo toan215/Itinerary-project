@@ -20,8 +20,14 @@ def merge(group: list[Record]) -> dict:
     best = group[0]
     category = _first(group, "category")
     confidence = max((r.confidence for r in group if r.confidence is not None), default=None)
-    sources = {r.source for r in group}
-    trusted = len(sources) > 1 or "osm" in sources or (confidence or 0) >= MIN_CONFIDENCE
+    # Only a record that says what the place is can vouch for it
+    known = [r for r in group if r.category]
+    sources = {r.source for r in known}
+    trusted = (
+        len(sources) > 1
+        or "osm" in sources
+        or any((r.confidence or 0) >= MIN_CONFIDENCE for r in known)
+    )
     return {
         "place_id": f"{_PREFIX[best.source]}_{best.source_id}",
         "name": best.name,
@@ -37,6 +43,6 @@ def merge(group: list[Record]) -> dict:
         "description": _first(group, "description"),
         "confidence": confidence,
         "sources": [[r.source, r.source_id] for r in group],
-        # A place without a category or reported closed is never shown
-        "is_published": bool(category) and not any(r.closed for r in group) and trusted,
+        # A place without a category is never trusted; one reported closed is never shown
+        "is_published": trusted and not any(r.closed for r in group),
     }

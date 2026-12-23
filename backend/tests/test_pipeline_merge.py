@@ -1,3 +1,4 @@
+from app.places.pipeline.match import cluster
 from app.places.pipeline.merge import merge
 from app.places.pipeline.record import Record
 
@@ -48,3 +49,14 @@ def test_has_exactly_the_agreed_keys():
     ]
     assert place["place_id"] == "fsq_1"
     assert place["confidence"] is None and place["address"] is None
+
+
+def test_uncategorised_records_do_not_vouch_for_a_place():
+    osm = rec("osm", name="Sea", category=None)
+    hotel = rec("overture", name="Sea", category="Hotel", confidence=0.2)
+    [group] = cluster([osm, hotel])
+    assert not merge(group)["is_published"]
+
+
+def test_lone_categorised_osm_record_is_published():
+    assert merge([rec("osm")])["is_published"]

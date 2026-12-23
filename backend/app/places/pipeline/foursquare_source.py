@@ -54,5 +54,5 @@ def load(path: Path) -> list[Record]:
     """Records from a JSON Lines export. A missing file means no export: []."""
     if not path.exists():
         return []
-    with path.open(encoding="utf-8") as lines:
+    with path.open(encoding="utf-8-sig") as lines:
         return parse(json.loads(line) for line in lines if line.strip())

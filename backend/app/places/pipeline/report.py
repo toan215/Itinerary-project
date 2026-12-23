@@ -47,7 +47,10 @@ def _checklist(places: list[dict], names: list[str]) -> dict:
 
 def build_report(records: list[Record], places: list[dict], checklist: list[str]) -> dict:
     """Summarise the collected records and the places merged from them."""
-    source_sets = [{source for source, _ in p["sources"]} for p in places]
+    # Uncategorised records are mostly not places a visitor looks for, so they
+    # would distort the coverage numbers
+    categorised = [p for p in places if p["category"]]
+    source_sets = [{source for source, _ in p["sources"]} for p in categorised]
     return {
         "records_by_source": dict(Counter(r.source for r in records)),
         "places": len(places),
@@ -61,5 +64,5 @@ def build_report(records: list[Record], places: list[dict], checklist: list[str]
         ).most_common()),
         "website": sum(bool(p["is_published"] and p["websites"]) for p in places),
         "checklist": _checklist(places, checklist),
-        "cells": dict(Counter(_cell(p) for p in places).most_common()),
+        "cells": dict(Counter(_cell(p) for p in categorised).most_common()),
     }

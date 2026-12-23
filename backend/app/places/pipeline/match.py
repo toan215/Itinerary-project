@@ -59,11 +59,16 @@ def _cell(record: Record) -> tuple[int, int]:
 
 
 def cluster(records: list[Record]) -> list[list[Record]]:
-    """Group records of the same place; the first record of a group is its best source."""
+    """Group records of the same place; the first record of a group is its best source.
+
+    Categorised records come first, so one without a category never leads them.
+    """
     clusters: list[list[Record]] = []
     # cell -> indexes of the clusters whose first record lies in it
     grid: dict[tuple[int, int], list[int]] = {}
-    for record in sorted(records, key=lambda r: (_SOURCE_RANK[r.source], r.source_id)):
+    for record in sorted(
+        records, key=lambda r: (r.category is None, _SOURCE_RANK[r.source], r.source_id)
+    ):
         row, col = _cell(record)
         nearby = sorted(
             index

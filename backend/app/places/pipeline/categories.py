@@ -161,8 +161,9 @@ def from_osm(tags: dict) -> str | None:
     category = to_category(tags)
     if category:
         return category
-    # A bank, shop or office in an old building is not a sight
-    in_use = any(key in tags for key in ("amenity", "shop", "office"))
+    # A bank, shop or office in an old building is not a sight, but an old temple is
+    amenity = tags.get("amenity") not in (None, "place_of_worship")
+    in_use = amenity or "shop" in tags or "office" in tags
     items = (item for item in tags.items() if not (in_use and item[0] == "historic"))
     return next((_OSM[item] for item in items if item in _OSM), None)
 

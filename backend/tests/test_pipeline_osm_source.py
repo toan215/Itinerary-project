@@ -104,7 +104,7 @@ def test_fetch_asks_for_both_areas_and_drops_duplicates():
 
 def test_fetch_retries_a_busy_server(waits):
     client, _ = client_answering(
-        httpx.Response(429), httpx.Response(502), httpx.Response(504), ok(NODE), ok()
+        httpx.Response(429), httpx.Response(502), httpx.Response(504), ok(NODE), ok(NODE)
     )
     assert len(fetch(client)) == 1
     assert waits == [10, 20, 40]
@@ -122,3 +122,21 @@ def test_fetch_does_not_retry_other_errors(waits):
     with pytest.raises(httpx.HTTPStatusError):
         fetch(client)
     assert (len(requests), waits) == (1, [])
+
+
+def test_elements_outside_the_areas_are_dropped():
+    assert parse({"elements": [{**NODE, "lat": 21.0, "lon": 105.8}]}) == []
+
+
+def test_fetch_refuses_an_area_without_records():
+    client, _ = client_answering(ok(NODE), ok())
+    with pytest.raises(ValueError, match="no records for hoi_an"):
+        fetch(client)
+
+
+def test_fetch_prints_the_count_of_each_area(capsys):
+    client, _ = client_answering(ok(NODE), ok(NODE, {**NODE, "id": 8}))
+    fetch(client)
+    out = capsys.readouterr().out
+    assert "da_nang: 1 records" in out
+    assert "hoi_an: 2 records" in out

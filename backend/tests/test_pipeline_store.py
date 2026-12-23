@@ -90,3 +90,17 @@ def test_only_the_chosen_source_runs(monkeypatch, tmp_path):
 
     assert code == 0
     assert read_records(tmp_path / "raw" / "foursquare.jsonl") == [rec(1)]
+
+
+def test_a_named_foursquare_file_that_is_missing_is_a_failure(monkeypatch, tmp_path, capsys):
+    missing = tmp_path / "typo.jsonl"
+
+    code = run(monkeypatch, tmp_path, "--source", "foursquare", "--foursquare-file", str(missing))
+
+    assert code == 1
+    assert "foursquare: FAILED" in capsys.readouterr().out
+
+
+def test_a_missing_default_foursquare_file_is_skipped(monkeypatch, tmp_path, capsys):
+    assert run(monkeypatch, tmp_path, "--source", "foursquare") == 0
+    assert "foursquare: skipped" in capsys.readouterr().out
