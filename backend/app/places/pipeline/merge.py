@@ -2,7 +2,7 @@
 
 from app.places.pipeline.record import Record
 
-_PREFIX = {"osm": "osm", "overture": "ovt", "foursquare": "fsq"}
+PREFIX = {"osm": "osm", "overture": "ovt", "foursquare": "fsq"}
 MIN_CONFIDENCE = 0.5
 
 
@@ -29,7 +29,7 @@ def merge(group: list[Record]) -> dict:
         or any((r.confidence or 0) >= MIN_CONFIDENCE for r in known)
     )
     return {
-        "place_id": f"{_PREFIX[best.source]}_{best.source_id}",
+        "place_id": f"{PREFIX[best.source]}_{best.source_id}",
         "name": best.name,
         "name_vi": _first(group, "name_vi"),
         "category": category,

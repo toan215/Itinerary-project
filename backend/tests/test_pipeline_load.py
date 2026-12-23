@@ -1,4 +1,4 @@
-from app.places.pipeline.load import assign_ids, to_row, too_few, vanished
+from app.places.pipeline.load import assign_ids, lost_sources, to_row, too_few, vanished
 
 
 def _place(place_id, sources, phones=(), websites=()):
@@ -35,14 +35,30 @@ def test_a_split_place_gives_the_old_id_to_one_side_only():
     assert [p["place_id"] for p in assign_ids(places, existing)] == ["ovt_b", "osm_a"]
 
 
-def test_the_losing_side_of_a_split_never_reuses_the_taken_id():
+def test_the_id_stays_with_the_record_it_is_named_after():
+    # a place saved as osm_a must still be that shop, however many records leave with the other
     places = [
         _place("osm_a", [["osm", "a"]]),
         _place("ovt_b", [["overture", "b"], ["overture", "c"]]),
     ]
     existing = {("osm", "a"): "osm_a", ("overture", "b"): "osm_a", ("overture", "c"): "osm_a"}
-    ids = [p["place_id"] for p in assign_ids(places, existing)]
-    assert ids == ["osm_a_2", "osm_a"]
+    assert [p["place_id"] for p in assign_ids(places, existing)] == ["osm_a", "ovt_b"]
+
+
+def test_a_tie_after_a_split_does_not_depend_on_the_order():
+    places = [_place("ovt_a", [["overture", "a"]]), _place("ovt_b", [["overture", "b"]])]
+    existing = {("overture", "a"): "ovt_b", ("overture", "b"): "ovt_b"}
+    assert [p["place_id"] for p in assign_ids(places, existing)] == ["ovt_a", "ovt_b"]
+
+
+def test_a_place_whose_own_id_is_taken_gets_another():
+    places = [
+        _place("osm_a", [["osm", "a"]]),
+        _place("ovt_z", [["overture", "z"]]),
+        _place("ovt_b", [["overture", "b"]]),
+    ]
+    existing = {("osm", "a"): "ovt_z", ("overture", "z"): "ovt_z", ("overture", "b"): "osm_a"}
+    assert [p["place_id"] for p in assign_ids(places, existing)] == ["osm_a_2", "ovt_z", "osm_a"]
 
 
 def test_two_old_places_merged_keep_one_id():
@@ -64,3 +80,9 @@ def test_row_carries_what_the_backend_reads():
     assert row["raw_data"]["source"] == "osm"
     assert "website" not in row["raw_data"] and "socials" not in row["raw_data"]
     assert row["is_published"] is True
+
+
+def test_a_source_that_lost_half_its_records_is_reported():
+    old = {"osm": 6_000, "overture": 24_000}
+    assert lost_sources({"overture": 24_000}, old) == ["osm"]
+    assert lost_sources({"osm": 5_900, "overture": 23_000, "foursquare": 10}, old) == []

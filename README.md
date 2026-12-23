@@ -18,8 +18,18 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev]"
 Copy-Item .env.example .env   # chỉ lần đầu, khi chưa có .env; rồi điền giá trị thật
-python scripts/import_osm.py   # nạp địa điểm sau khi đã chạy db/schema.sql
 uvicorn app.main:app --reload --port 8000
+```
+
+Nạp địa điểm (sau khi đã chạy `db/schema.sql`, trong `backend/`):
+
+```powershell
+pip install -e ".[dev,pipeline]"
+python scripts/collect_places.py
+python scripts/merge_places.py
+python scripts/load_places.py            # chạy thử, không ghi
+python scripts/load_places.py --apply
+python scripts/load_places.py --embed --limit 100
 ```
 
 Swagger UI: http://localhost:8000/docs

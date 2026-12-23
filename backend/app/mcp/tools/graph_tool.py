@@ -384,8 +384,9 @@ async def get_location_coordinates(location_name: str) -> tuple[float, float] | 
     """
     Get coordinates for a location name.
 
-    Order: a place with exactly this name, then OpenStreetMap Nominatim (landmarks
-    such as bridges are not in our places), then a place whose name contains it.
+    Order: a sight with exactly this name, then OpenStreetMap Nominatim, then any place
+    with this name, then one whose name contains it. Shops and hotels are often named
+    after a landmark we do not list ("Bà Nà Hills"), so the map is asked before them.
 
     Args:
         location_name: Name of the place (e.g., "Khách sạn Rex", "Cầu Rồng")
@@ -393,15 +394,18 @@ async def get_location_coordinates(location_name: str) -> tuple[float, float] | 
     Returns:
         (lat, lng) tuple or None if not found
     """
-    exact = await _find_by_name("lower(name) = lower(:name)", {"name": location_name})
-    if exact:
-        return exact
+    name = {"name": location_name}
+    sight = await _find_by_name(f"lower(name) = lower(:name) AND category IN {_SIGHTS}", name)
+    if sight:
+        return sight
 
     osm_result = await geocode_location(location_name)
     if osm_result:
         return osm_result
 
-    return await _find_by_name("name ILIKE :pattern", {"pattern": _like(location_name)})
+    return await _find_by_name("lower(name) = lower(:name)", name) or await _find_by_name(
+        "name ILIKE :pattern", {"pattern": _like(location_name)}
+    )
 
 
 # A shop is often named after the sight next to it; the sight is what people mean

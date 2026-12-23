@@ -21,17 +21,22 @@ Không commit khoá hay mật khẩu vào git.
 
 ## 3. Nạp dữ liệu địa điểm (chạy trên máy bạn)
 
-Điền `backend/.env` theo [.env.example](.env.example), rồi:
+Cần migration `supabase/migrations/20261223170000_place_sources.sql` đã được áp dụng. Điền
+`backend/.env` theo [.env.example](.env.example), rồi:
 
 ```powershell
 cd backend
-pip install -e .
-python scripts/import_osm.py --dry-run
-python scripts/import_osm.py
+pip install -e ".[pipeline]"
+python scripts/collect_places.py
+python scripts/merge_places.py
+python scripts/load_places.py
+python scripts/load_places.py --apply
+python scripts/load_places.py --embed --limit 100
 ```
 
-Dữ liệu lấy từ OpenStreetMap (khoảng 2.380 địa điểm ở Đà Nẵng). Nếu bị giới hạn lượt gọi Gemini,
-chạy lại lệnh cuối: địa điểm đã xử lý sẽ được bỏ qua.
+Lệnh `load_places.py` không có `--apply` chỉ in số sẽ thay đổi, không ghi. Nếu bị giới hạn lượt gọi
+Gemini, chạy lại lệnh `--embed`: địa điểm đã xử lý sẽ được bỏ qua. Không chạy `import_osm.py` sau
+khi đã nạp bằng `load_places.py`: nó tạo bản trùng.
 
 ## 4. Deploy lên Vercel
 

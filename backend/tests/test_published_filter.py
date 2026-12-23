@@ -79,3 +79,32 @@ def test_semantic_search_keeps_the_boost_and_lists_a_place_once(monkeypatch):
     rows = [_row("a", 0.60, "Hotel"), _row("b", 0.50), _row("b", 0.40)]
     results, _ = _search(monkeypatch, rows, limit=5)
     assert [r.place_id for r in results] == ["b", "a"]
+
+
+def _locate(monkeypatch, found, online=(16.0, 108.0)):
+    """`found` answers a name query by the words its condition contains."""
+
+    async def fetch(sql, params):
+        kind = "sight" if "category IN (" in sql.split("ORDER BY")[0] else (
+            "partial" if "ILIKE" in sql else "exact"
+        )
+        return [{"lat": found[kind], "lng": 1.0}] if kind in found else []
+
+    async def geocode(name):
+        return online
+
+    monkeypatch.setattr(graph_tool, "_fetch", fetch)
+    monkeypatch.setattr(graph_tool, "geocode_location", geocode)
+    return asyncio.run(graph_tool.get_location_coordinates("Bà Nà Hills"))
+
+
+def test_a_sight_of_that_name_comes_first(monkeypatch):
+    assert _locate(monkeypatch, {"sight": 1.0, "exact": 2.0}) == (1.0, 1.0)
+
+
+def test_a_shop_named_after_a_landmark_does_not_beat_the_map(monkeypatch):
+    assert _locate(monkeypatch, {"exact": 2.0}) == (16.0, 108.0)
+
+
+def test_a_shop_name_still_resolves_when_the_map_knows_nothing(monkeypatch):
+    assert _locate(monkeypatch, {"exact": 2.0, "partial": 3.0}, online=None) == (2.0, 1.0)

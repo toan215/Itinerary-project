@@ -84,14 +84,15 @@ async def test_landmark_is_geocoded_before_partial_name_match(database, monkeypa
 
 
 async def test_partial_name_is_the_last_resort(database, monkeypatch):
-    fake = database([], [row()])
+    # no sight and no place with exactly this name
+    fake = database([], [], [row()])
 
     async def nothing(*_):
         return None
 
     monkeypatch.setattr(graph_tool, "geocode_location", nothing)
     assert await graph_tool.get_location_coordinates("100%_Coffee") == (16.06, 108.22)
-    assert fake.calls[1][1]["pattern"] == "%100\\%\\_Coffee%"
+    assert fake.calls[2][1]["pattern"] == "%100\\%\\_Coffee%"
 
 
 async def test_details_of_unknown_place_is_none(database):

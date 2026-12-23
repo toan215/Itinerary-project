@@ -13,12 +13,13 @@ import argparse
 import asyncio
 import json
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.places.pipeline.load import assign_ids, to_row, too_few, vanished  # noqa: E402
+from app.places.pipeline.load import assign_ids, lost_sources, to_row, too_few, vanished  # noqa: E402
 from app.places.pipeline.store import read_records  # noqa: E402
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "places"
@@ -88,13 +89,22 @@ async def load(data_dir: Path, apply: bool) -> None:
         if apply and not migrated:
             raise SystemExit("place_sources does not exist: apply the migration first")
 
-        existing, published = {}, 0
+        existing, published, old_counts = {}, 0, {}
         if migrated:
             rows = await db.execute(text("SELECT source, source_id, place_id FROM place_sources"))
             existing = {(r.source, r.source_id): r.place_id for r in rows}
             published = await db.scalar(
                 text("SELECT count(*) FROM places_metadata WHERE is_published")
             )
+            # Only the records seen at the last load of each source; older ones are memory
+            rows = await db.execute(
+                text(
+                    "SELECT source, count(*) AS n FROM place_sources JOIN ("
+                    "SELECT source, max(fetched_at) AS fetched_at FROM place_sources "
+                    "GROUP BY source) AS last_load USING (source, fetched_at) GROUP BY source"
+                )
+            )
+            old_counts = {r.source: r.n for r in rows}
         old_ids = set((await db.execute(text("SELECT place_id FROM places_metadata"))).scalars())
 
         places = assign_ids(places, existing)
@@ -107,6 +117,11 @@ async def load(data_dir: Path, apply: bool) -> None:
         )
         if too_few(shown, published):
             raise SystemExit(f"{shown} is under half of the {published} shown now, nothing written")
+        sources = source_rows(places, raw)  # also in a dry run: raw files must match the merge
+        if lost := lost_sources(Counter(r["source"] for r in sources), old_counts):
+            raise SystemExit(
+                f"{', '.join(lost)} gave under half the records of the last load, nothing written"
+            )
         if not apply:
             print("Dry run, nothing written")
             return
@@ -121,11 +136,7 @@ async def load(data_dir: Path, apply: bool) -> None:
             text("UPDATE places_metadata SET is_published = false WHERE place_id = ANY(:ids)"),
             {"ids": gone},
         )
-        # Sources of unpublished places stay, so one that comes back gets its old id
-        await db.execute(
-            text("DELETE FROM place_sources WHERE place_id = ANY(:ids)"), {"ids": sorted(new_ids)}
-        )
-        sources = source_rows(places, raw)
+        # Nothing is removed: a record that left and comes back still finds its old id
         for start in range(0, len(sources), BATCH_SIZE):
             await db.execute(text(UPSERT_SOURCE), sources[start : start + BATCH_SIZE])
         print(f"Written: {len(rows)} places, {len(sources)} source records")
