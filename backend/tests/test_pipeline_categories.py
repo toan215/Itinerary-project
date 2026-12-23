@@ -75,7 +75,6 @@ def test_overture_uses_the_most_specific_known_code():
         ("museum", "Museum"),
         ("viewpoint", "Viewpoint"),
         ("beach", "Beach"),
-        ("historic_site", "Historic site"),
         ("market", "Market"),
         ("souvenir_store", "Souvenir shop"),
         ("shopping_mall", "Shopping mall"),
@@ -162,3 +161,37 @@ def test_osm_historic_place_of_worship_is_a_sight():
 
 def test_osm_historic_school_is_not_a_sight():
     assert from_osm({"amenity": "school", "historic": "monument"}) is None
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Di Tích Lịch Sử Thành Cổ Điện Hải", "Chùa Linh Ứng", "Quan Kong Temple", "Nhà cổ Tấn Ký"],
+)
+def test_overture_historic_site_with_a_heritage_name(name):
+    hierarchy = ["cultural_and_historic", "historic_site"]
+    assert from_overture(hierarchy, "historic_site", name) == "Historic site"
+
+
+@pytest.mark.parametrize(
+    "name", ["Căn hộ Đà Nẵng Plaza", "Sochu Milk Tea", "SAM Towers", "Đỉnh Tower Apartment"]
+)
+def test_overture_historic_site_without_a_heritage_name_is_dropped(name):
+    hierarchy = ["cultural_and_historic", "historic_site"]
+    assert from_overture(hierarchy, "historic_site", name) is None
+
+
+@pytest.mark.parametrize(
+    ("code", "category"),
+    [
+        ("diner", "Restaurant"),
+        ("bubble_tea_shop", "Coffee shop"),
+        ("tea_room", "Coffee shop"),
+        ("ice_cream_shop", "Coffee shop"),
+        ("dessert_shop", "Coffee shop"),
+        ("holiday_rental_home", "Guest house"),
+        ("service_apartment", "Guest house"),
+        ("lodge", "Guest house"),
+    ],
+)
+def test_overture_food_and_lodging_codes(code, category):
+    assert from_overture([code], code, "x") == category

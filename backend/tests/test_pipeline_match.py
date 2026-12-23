@@ -1,3 +1,5 @@
+import pytest
+
 from app.places.pipeline.match import cluster, distance_m, same_place
 from app.places.pipeline.merge import merge
 from app.places.pipeline.record import Record
@@ -77,8 +79,8 @@ def test_phone_match_is_found_across_grid_cells():
     for step in range(30):
         shift = step * 0.0001
         for dlat, dlng in ((0.00179, 0), (0, 0.00186), (-0.00179, 0), (0, -0.00186)):
-            a = rec("X", lat=16.06 + shift, lng=108.22 + shift, sid="1", phones=phone)
-            b = rec("Y", lat=a.lat + dlat, lng=a.lng + dlng, sid="2", phones=phone)
+            a = rec("Sea Star", lat=16.06 + shift, lng=108.22 + shift, sid="1", phones=phone)
+            b = rec("Sea Star Lounge", lat=a.lat + dlat, lng=a.lng + dlng, sid="2", phones=phone)
             assert 190 < distance_m(a, b) <= 200
             assert ids(cluster([a, b])) == [["1", "2"]]
 
@@ -104,7 +106,8 @@ def test_uncategorised_record_never_leads_or_joins_two_kinds():
         )
     ]
     places = [merge(g) for g in cluster(records)]
-    assert [[sid for _, sid in p["sources"]] for p in places] == [["2", "1"], ["3"]]
+    # the company shares the number but not a word of either name
+    assert [[sid for _, sid in p["sources"]] for p in places] == [["2"], ["3"], ["1"]]
     assert "Công ty ABC" not in [p["name"] for p in places if p["is_published"]]
 
 
@@ -113,3 +116,76 @@ def test_shared_phone_does_not_match_across_category_groups():
     assert not same_place(
         rec("An", category="Hotel", phones=phone), rec("An", category="Restaurant", phones=phone)
     )
+
+
+def _place(name, category="Restaurant", lat=16.06, source="overture", source_id=None, phones=()):
+    return Record(
+        source=source,
+        source_id=source_id or name,
+        name=name,
+        lat=lat,
+        lng=108.22,
+        license="x",
+        category=category,
+        phones=phones,
+    )
+
+
+# 0.0001 degrees of latitude is about 11 m
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Cà phê Tiệm nhà Vui", "Giặt sấy a béo"),
+        ("Dong Nguyen Homestay Riverside", "Hoi An Vespa Discovery"),
+        ("Đá Ngũ Hành Sơn", "Chùa Non Nước"),
+        ("HoBong Cafe", "Saranai Beach House"),
+    ],
+)
+def test_a_shared_phone_alone_does_not_join_unrelated_names(first, second):
+    a = _place(first, phones=("84905000111",))
+    b = _place(second, category=None, phones=("84905000111",))
+    assert not same_place(a, b)
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("LaMer Premium Spa", "La Mer Spa and Beauty Center"), ("Duyên", "Oc Duyên")],
+)
+def test_a_shared_phone_joins_related_names(first, second):
+    a = _place(first, phones=("84905000111",))
+    b = _place(second, lat=16.0611, phones=("84905000111",))
+    assert same_place(a, b)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "category"),
+    [
+        ("Euro Star", "Euro Star Riverside Hotel", "Hotel"),
+        ("Heineken Bar & Kitchen", "Heineken Bar", "Bar"),
+        ("Anywhere", "Anywhere Coffee & Workstation", "Coffee shop"),
+        ("Dolphin Bar & Kitchen", "Dolphin Kitchen and Bar", "Restaurant"),
+        ("Cộng Cà Phê", "Cong Caphe", "Coffee shop"),
+        ("Phuc An", "Phúc An Homestay", "Hotel"),
+    ],
+)
+def test_type_words_do_not_split_one_place(first, second, category):
+    assert same_place(_place(first, category), _place(second, category, lat=16.0601))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Blooming Tower A", "Blooming Tower B"),
+        ("Le Nuoi Villa", "Le Dust Villa"),
+        ("Vivian Villa & Apartment", "Lahome Villa Apartment"),
+        ("Coffee Shop", "The Coffee"),
+    ],
+)
+def test_different_places_stay_apart(first, second):
+    assert not same_place(_place(first, "Hotel"), _place(second, "Hotel", lat=16.0601))
+
+
+def test_shared_core_name_needs_to_be_close_and_categorised():
+    a = _place("Euro Star", "Hotel")
+    assert not same_place(a, _place("Euro Star Resort", "Hotel", lat=16.0607))
+    assert not same_place(a, _place("Euro Star Travel", None, lat=16.0601))

@@ -42,7 +42,7 @@ def _record(feature: dict) -> Record | None:
         lng=lng,
         license=", ".join(licenses) or _DEFAULT_LICENSE,
         raw_category=basic or (hierarchy[-1] if hierarchy else ""),
-        category=from_overture(hierarchy, basic),
+        category=from_overture(hierarchy, basic, names["primary"]),
         # A map of language to name, written as a list of pairs
         name_vi=dict(names.get("common") or {}).get("vi"),
         address=", ".join(_unique([address.get("freeform"), address.get("locality")])) or None,

@@ -1,5 +1,6 @@
 """Decide which records from different sources describe the same place."""
 
+import os
 import re
 from difflib import SequenceMatcher
 from math import asin, cos, floor, radians, sin, sqrt
@@ -30,6 +31,32 @@ def distance_m(a: Record, b: Record) -> float:
     return 2 * _EARTH_M * asin(sqrt(h))
 
 
+# Words that name a kind of business; what is left is what tells two places apart
+_TYPE_WORDS = re.compile(
+    r"\b(?:khach san|nha hang|ca phe|tra sua|can ho|sieu thi|hotel|hostel|homestay|villas?|"
+    r"apartments?|resort|cafe|caphe|coffee|tea|restaurant|quan|tiem|ks|spa|massage|bar|"
+    r"kitchen|boutique|shop|store|beauty|workstation|and|the)\b"
+)
+
+
+def _core(name: str) -> list[str]:
+    return _TYPE_WORDS.sub(" ", name).split()
+
+
+def _markers(name: str) -> list[str]:
+    """Numbers, and a closing single letter: "Tower A" and "Tower B" are two places."""
+    words = name.split()
+    last = words[-1:] if len(words) > 1 and len(words[-1]) == 1 else []
+    return re.findall(r"\d+", name) + last
+
+
+def _related(a: list[str], b: list[str]) -> bool:
+    """One word in common, or the same opening letters ("LaMer", "La Mer")."""
+    if {w for w in a if len(w) > 1} & set(b):
+        return True
+    return len(os.path.commonprefix(["".join(a), "".join(b)])) >= 5
+
+
 def same_place(a: Record, b: Record) -> bool:
     """True when two records are close enough and alike enough to be one place."""
     distance = distance_m(a, b)
@@ -40,18 +67,26 @@ def same_place(a: Record, b: Record) -> bool:
         return False
     name_a, name_b = normalize_name(a.name), normalize_name(b.name)
     # "Bé Ni 2" is another place than "Bé Ni", even when they share a phone
-    if re.findall(r"\d+", name_a) != re.findall(r"\d+", name_b):
+    if _markers(name_a) != _markers(name_b):
         return False
-    if set(a.phones) & set(b.phones):
+    core_a, core_b = _core(name_a), _core(name_b)
+    # One owner often lists a cafe and a laundry under the same number
+    unnamed = not name_a or not name_b
+    if set(a.phones) & set(b.phones) and (unnamed or _related(core_a, core_b)):
         return True
     if not name_a or not name_b or distance > SAME_NAME_M:
         return False
     if name_a == name_b:
         return True
-    return (
-        distance <= SIMILAR_NAME_M
-        and SequenceMatcher(None, name_a, name_b).ratio() >= SIMILARITY
-    )
+    if distance > SIMILAR_NAME_M:
+        return False
+    if SequenceMatcher(None, name_a, name_b).ratio() >= SIMILARITY:
+        return True
+    if not (group_a and group_b and core_a and core_b):
+        return False
+    short, long = sorted((set(core_a), set(core_b)), key=len)
+    # "Euro Star" is inside "Euro Star Riverside"; one shared word is too little
+    return short == long or (len(short) >= 2 and short <= long)
 
 
 def _cell(record: Record) -> tuple[int, int]:

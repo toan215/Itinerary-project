@@ -1,5 +1,8 @@
 """Map each source's own categories to LocalMate categories. Anything not listed is None."""
 
+import re
+import unicodedata
+
 from app.places.osm import to_category
 
 # OSM kinds that app.places.osm does not list
@@ -50,6 +53,16 @@ _OVERTURE = {
     "hotel": "Hotel",
     "resort": "Hotel",
     "beach_resort": "Hotel",
+    "diner": "Restaurant",
+    "bubble_tea_shop": "Coffee shop",
+    "tea_room": "Coffee shop",
+    "dessert_shop": "Coffee shop",
+    "ice_cream_shop": "Coffee shop",
+    "holiday_rental_home": "Guest house",
+    "service_apartment": "Guest house",
+    "lodge": "Guest house",
+    "cottage": "Guest house",
+    "cabin": "Guest house",
     "hostel": "Hostel",
     "guest_house": "Guest house",
     "bed_and_breakfast": "Guest house",
@@ -168,9 +181,21 @@ def from_osm(tags: dict) -> str | None:
     return next((_OSM[item] for item in items if item in _OSM), None)
 
 
-def from_overture(hierarchy: list[str], basic: str | None) -> str | None:
+# Overture puts apartments, tour desks and tea shops under historic_site, so the name
+# has to say it is a heritage place. Matched with accents: "Đỉnh" is not "Đình"
+_HERITAGE = re.compile(
+    r"\b(?:di tích|chùa|đình|đền|miếu|lăng|nhà thờ|nhà cổ|hội quán|thành cổ|phố cổ|tháp chăm|"
+    r"tượng đài|đài tưởng niệm|nghĩa trang|temple|pagoda|church|cathedral|assembly hall|"
+    r"communal house|ancient house|old house|citadel|memorial|monument|relic|sanctuary)\b"
+)
+
+
+def from_overture(hierarchy: list[str], basic: str | None, name: str = "") -> str | None:
     """Category for an Overture place, from the most specific code we know."""
     for code in [*reversed(hierarchy), basic]:
+        if code == "historic_site":
+            heritage = _HERITAGE.search(unicodedata.normalize("NFC", name.casefold()))
+            return "Historic site" if heritage else None
         if code in _OVERTURE:
             return _OVERTURE[code]
     return None
