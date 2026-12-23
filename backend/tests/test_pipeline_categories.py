@@ -195,3 +195,19 @@ def test_overture_historic_site_without_a_heritage_name_is_dropped(name):
 )
 def test_overture_food_and_lodging_codes(code, category):
     assert from_overture([code], code, "x") == category
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Gia đình Bắp", "Quán Ăn Gia Đình", "Nhà hàng Lăng Cô", "Cafe Phố Cổ", "Old House Coffee",
+     "Temple Bar", "Bánh Mì Đình"],
+)
+def test_business_names_with_heritage_words_are_not_sights(name):
+    assert from_overture(["historic_site"], "historic_site", name) is None
+
+
+@pytest.mark.parametrize(
+    "name", ["Hội Quán Phúc Kiến", "Di Tich Lich Su Toc Ho Pham", "Nha Tho Toc Nguyen"]
+)
+def test_heritage_names_still_count(name):
+    assert from_overture(["historic_site"], "historic_site", name) == "Historic site"

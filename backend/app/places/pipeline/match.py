@@ -35,7 +35,14 @@ def distance_m(a: Record, b: Record) -> float:
 _TYPE_WORDS = re.compile(
     r"\b(?:khach san|nha hang|ca phe|tra sua|can ho|sieu thi|hotel|hostel|homestay|villas?|"
     r"apartments?|resort|cafe|caphe|coffee|tea|restaurant|quan|tiem|ks|spa|massage|bar|"
-    r"kitchen|boutique|shop|store|beauty|workstation|and|the)\b"
+    r"kitchen|boutique|shop|store|beauty|workstation|cong ty|tnhh|and|the)\b"
+)
+
+
+# Dishes and everyday words that hundreds of names share; alone they identify no one
+_COMMON = frozenset(
+    "mi quang banh bun cha ca com ga hai san cao lau pho oc nuong chay che bbq beach seafood "
+    "food vegan vegetarian hoa tai da nang may xe in nha an to va".split()
 )
 
 
@@ -52,9 +59,12 @@ def _markers(name: str) -> list[str]:
 
 def _related(a: list[str], b: list[str]) -> bool:
     """One word in common, or the same opening letters ("LaMer", "La Mer")."""
-    if {w for w in a if len(w) > 1} & set(b):
+    own_a = [w for w in a if w not in _COMMON]
+    own_b = [w for w in b if w not in _COMMON]
+    shared = {w for w in own_a if len(w) > 1} & set(own_b)
+    if shared and 2 * len(shared) >= min(len(set(own_a)), len(set(own_b))):
         return True
-    return len(os.path.commonprefix(["".join(a), "".join(b)])) >= 5
+    return len(os.path.commonprefix(["".join(own_a), "".join(own_b)])) >= 5
 
 
 def same_place(a: Record, b: Record) -> bool:
@@ -72,7 +82,9 @@ def same_place(a: Record, b: Record) -> bool:
     core_a, core_b = _core(name_a), _core(name_b)
     # One owner often lists a cafe and a laundry under the same number
     unnamed = not name_a or not name_b
-    if set(a.phones) & set(b.phones) and (unnamed or _related(core_a, core_b)):
+    if set(a.phones) & set(b.phones) and (
+        unnamed or name_a == name_b or _related(core_a, core_b)
+    ):
         return True
     if not name_a or not name_b or distance > SAME_NAME_M:
         return False
@@ -86,6 +98,8 @@ def same_place(a: Record, b: Record) -> bool:
         return False
     short, long = sorted((set(core_a), set(core_b)), key=len)
     # "Euro Star" is inside "Euro Star Riverside"; one shared word is too little
+    if short <= _COMMON:
+        return False
     return short == long or (len(short) >= 2 and short <= long)
 
 

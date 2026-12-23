@@ -184,13 +184,15 @@ def from_osm(tags: dict) -> str | None:
 # Overture puts apartments, tour desks and tea shops under historic_site, so the name
 # has to say it is a heritage place. Matched with accents: "Đỉnh" is not "Đình"
 _HERITAGE = re.compile(
-    r"\b(?:di tích|chùa|đình|đền|miếu|lăng|nhà thờ|nhà cổ|hội quán|thành cổ|phố cổ|tháp chăm|"
+    r"\b(?:di tích|chùa|(?<!gia )đình|đền|miếu|lăng|nhà thờ|nhà cổ|hội quán|thành cổ|phố cổ|tháp chăm|"
     r"tượng đài|đài tưởng niệm|nghĩa trang|temple|pagoda|church|cathedral|assembly hall|"
-    r"communal house|ancient house|old house|citadel|memorial|monument|relic|sanctuary)\b"
+    r"communal house|ancient house|old house|citadel|memorial|monument|relic|sanctuary|"
+    r"di tich|nha tho)\b"
 )
 
 # "Đình" is also a middle name, so a business word outweighs a heritage word
-_NOT_HERITAGE = re.compile(r"\b(?:apartments?|căn hộ|hotel|homestay|villa|điêu khắc|mỹ nghệ)\b")
+_NOT_HERITAGE = re.compile(r"\b(?:apartments?|căn hộ|hotel|homestay|villa|điêu khắc|mỹ nghệ|"
+    r"(?<!hội )quán|nhà hàng|cafe|cà phê|coffee|restaurant|bar|tạp hóa|tạp hoá|bánh mì|lăng cô)\b")
 
 
 def from_overture(hierarchy: list[str], basic: str | None, name: str = "") -> str | None:

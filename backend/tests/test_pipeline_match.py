@@ -189,3 +189,36 @@ def test_shared_core_name_needs_to_be_close_and_categorised():
     a = _place("Euro Star", "Hotel")
     assert not same_place(a, _place("Euro Star Resort", "Hotel", lat=16.0607))
     assert not same_place(a, _place("Euro Star Travel", None, lat=16.0601))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Cơm Gà", "Cơm Gà A Hải"),
+        ("Nhà hàng Hải Sản", "Hải Sản Bé Nụ"),
+        ("Mì Quảng", "Mì Quảng Bà Mua"),
+        ("Hotel Danang Beach", "Hoi An Beach Resort"),
+    ],
+)
+def test_a_dish_name_is_not_every_shop_that_sells_it(first, second):
+    assert not same_place(_place(first), _place(second, lat=16.0601))
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Máy Hút Ẩm", "Máy Lọc Nước"),
+        ("Tham Yoga tại Đà Nẵng", "Kính bơi Speedo tại Đà Nẵng"),
+        ("Đại lý lốp xe Dunlop", "Độ Xe Sh Việt Nam"),
+        ("Seafood Hoa Sen Garden", "Tiệm Hoa Ngọc Lan"),
+    ],
+)
+def test_a_common_word_does_not_relate_two_names(first, second):
+    phones = ("84905000111",)
+    assert not same_place(_place(first, phones=phones), _place(second, phones=phones))
+
+
+def test_identical_names_with_a_shared_phone_match_at_150_m():
+    phones = ("84905000111",)
+    a = _place("The Coffee", phones=phones)
+    assert same_place(a, _place("The Coffee", lat=16.06135, phones=phones))
