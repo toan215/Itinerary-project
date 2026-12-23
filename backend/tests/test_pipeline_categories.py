@@ -173,7 +173,7 @@ def test_overture_historic_site_with_a_heritage_name(name):
 
 
 @pytest.mark.parametrize(
-    "name", ["Căn hộ Đà Nẵng Plaza", "Sochu Milk Tea", "SAM Towers", "Đỉnh Tower Apartment"]
+    "name", ["Căn hộ Đà Nẵng Plaza", "Sochu Milk Tea", "SAM Towers", "Đỉnh Tower Apartment", "Apartments Lê Đình Diên", "Đá Mỹ Nghệ Trần Đình Lực"]
 )
 def test_overture_historic_site_without_a_heritage_name_is_dropped(name):
     hierarchy = ["cultural_and_historic", "historic_site"]

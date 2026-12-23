@@ -189,12 +189,16 @@ _HERITAGE = re.compile(
     r"communal house|ancient house|old house|citadel|memorial|monument|relic|sanctuary)\b"
 )
 
+# "Đình" is also a middle name, so a business word outweighs a heritage word
+_NOT_HERITAGE = re.compile(r"\b(?:apartments?|căn hộ|hotel|homestay|villa|điêu khắc|mỹ nghệ)\b")
+
 
 def from_overture(hierarchy: list[str], basic: str | None, name: str = "") -> str | None:
     """Category for an Overture place, from the most specific code we know."""
     for code in [*reversed(hierarchy), basic]:
         if code == "historic_site":
-            heritage = _HERITAGE.search(unicodedata.normalize("NFC", name.casefold()))
+            text = unicodedata.normalize("NFC", name.casefold())
+            heritage = _HERITAGE.search(text) and not _NOT_HERITAGE.search(text)
             return "Historic site" if heritage else None
         if code in _OVERTURE:
             return _OVERTURE[code]
