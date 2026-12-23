@@ -21,7 +21,7 @@ Không commit khoá hay mật khẩu vào git.
 
 ## 3. Nạp dữ liệu địa điểm (chạy trên máy bạn)
 
-Cần migration `supabase/migrations/20261223170000_place_sources.sql` đã được áp dụng. Điền
+Cần migration `supabase/migrations/20261223150833_place_sources.sql` đã được áp dụng. Điền
 `backend/.env` theo [.env.example](.env.example), rồi:
 
 ```powershell

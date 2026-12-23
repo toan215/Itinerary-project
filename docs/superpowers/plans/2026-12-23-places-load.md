@@ -43,7 +43,7 @@
 
 ### Task 1: Migration
 
-**Files:** Create `supabase/migrations/20261223170000_place_sources.sql`; Modify `backend/db/schema.sql`
+**Files:** Create `supabase/migrations/20261223150833_place_sources.sql`; Modify `backend/db/schema.sql`
 
 - [ ] Viết SQL:
 
