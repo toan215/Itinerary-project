@@ -207,3 +207,21 @@ def test_react_lists_places_when_no_model_can_write_the_answer():
     text, ids = asyncio.run(agent._synthesize(state))
     assert "My Green Coffee" in text
     assert ids == ["a", "b"]
+
+
+@pytest.mark.parametrize("status", [404, 200])
+def test_the_reason_openrouter_gave_is_logged(monkeypatch, caplog, status):
+    _gemini(monkeypatch, first=_error(ServerError, 503), second=_error(ServerError, 503))
+    _openrouter(monkeypatch, status, {"error": {"message": "No endpoints found"}})
+    with pytest.raises(ServerError):
+        _ask()
+    assert "No endpoints found" in caplog.text
+    assert "test-key" not in caplog.text
+
+
+def test_every_gemini_model_gets_a_turn_within_the_limit():
+    fields = type(settings).model_fields
+    chain = 1 + len(fields["gemini_fallback_models"].default.split(","))
+    left = fields["llm_total_timeout_seconds"].default - fields["openrouter_reserve_seconds"].default
+    assert fields["llm_timeout_seconds"].default == 10
+    assert chain * fields["llm_timeout_seconds"].default <= left

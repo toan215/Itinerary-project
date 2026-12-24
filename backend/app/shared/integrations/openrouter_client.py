@@ -16,15 +16,18 @@ async def generate(prompt: str, temperature: float, system_instruction: str | No
     messages.append({"role": "user", "content": prompt})
     models = [name.strip() for name in settings.openrouter_models.split(",") if name.strip()]
 
-    # Free models are slower than Gemini, so they get twice as long
-    async with httpx.AsyncClient(timeout=settings.llm_timeout_seconds * 2) as http_client:
+    # Free models are slower than Gemini: the caller's total limit is what stops them
+    async with httpx.AsyncClient(timeout=settings.llm_total_timeout_seconds) as http_client:
         response = await http_client.post(
             URL,
             headers={"Authorization": f"Bearer {settings.openrouter_api_key}"},
             json={"models": models[:MAX_MODELS], "messages": messages, "temperature": temperature},
         )
-    response.raise_for_status()
-    content = response.json()["choices"][0]["message"]["content"]
-    if not content:
-        raise ValueError("OpenRouter returned an empty answer")
+    try:
+        content = response.json()["choices"][0]["message"]["content"]
+    except (ValueError, LookupError, TypeError):
+        content = None
+    if response.is_error or not content:
+        # The status alone does not say why, so the body goes to the log with it
+        raise ValueError(f"OpenRouter answered {response.status_code}: {response.text[:500]}")
     return content

@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     default_gemini_model: str = "gemini-3.6-flash"
     # Tried in order when the model above is down or silent (comma separated)
     gemini_fallback_models: str = "gemini-3.8-flash,gemini-3.7-flash"
-    llm_timeout_seconds: float = 20.0
+    llm_timeout_seconds: float = 10.0
     # All models together, for one chat request
     llm_total_timeout_seconds: float = 45.0
     # Part of that total Gemini leaves for OpenRouter
