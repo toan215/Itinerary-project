@@ -225,3 +225,33 @@ def test_every_gemini_model_gets_a_turn_within_the_limit():
     left = fields["llm_total_timeout_seconds"].default - fields["openrouter_reserve_seconds"].default
     assert fields["llm_timeout_seconds"].default == 10
     assert chain * fields["llm_timeout_seconds"].default <= left
+
+
+def _reply(monkeypatch, content, prompt="chào"):
+    _gemini(monkeypatch, first=_error(ServerError, 503), second=_error(ServerError, 503))
+    _openrouter(monkeypatch, body={"model": "a/one:free", "choices": [{"message": {"content": content}}]})
+    return asyncio.run(gemini_client.GeminiClient("first").generate(prompt))
+
+
+@pytest.mark.parametrize("content", ["Cầu Rồng hoặc근처.", "Bạn muốn view강남?", "Quán 很好 nhé"])
+def test_an_answer_with_stray_foreign_letters_is_dropped(monkeypatch, caplog, content):
+    with pytest.raises(ServerError):
+        _reply(monkeypatch, content)
+    assert "a/one:free" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "content,prompt",
+    [
+        ("Ghé quán 서울 Cafe ☕ 1️⃣ nhé, cách 150 m.", '[{"name": "서울 Cafe"}]'),
+        ("대성당 근처 카페를 추천합니다.", "카페 추천해 주세요"),
+    ],
+)
+def test_foreign_letters_that_belong_to_the_question_or_data_are_kept(monkeypatch, content, prompt):
+    assert _reply(monkeypatch, content, prompt) == content
+
+
+def test_the_model_that_answered_is_logged(monkeypatch, caplog):
+    caplog.set_level("INFO")
+    assert _reply(monkeypatch, "Chào bạn") == "Chào bạn"
+    assert "a/one:free" in caplog.text
