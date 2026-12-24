@@ -29,15 +29,14 @@ class Settings(BaseSettings):
 
     # Default model configs (can be overridden per request)
     default_gemini_model: str = "gemini-3.6-flash"
-    # Tried in order when the model above is down or silent (comma separated)
+    # Tried in order when the model above fails or is slow (comma separated)
     gemini_fallback_models: str = "gemini-3.8-flash,gemini-3.7-flash"
-    llm_timeout_seconds: float = 10.0
+    # A model with no answer after this long gets the next one started beside it
+    llm_hedge_seconds: float = 4.0
     # All models together, for one chat request
     llm_total_timeout_seconds: float = 45.0
-    # Part of that total Gemini leaves for OpenRouter
-    openrouter_reserve_seconds: float = 15.0
 
-    # OpenRouter answers when no Gemini model does; off without a key
+    # OpenRouter's models are tried between the Gemini ones; off without a key
     openrouter_api_key: str | None = None
     openrouter_models: str = (
         "z-ai/glm-5.3:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-26b-a4b-it:free"

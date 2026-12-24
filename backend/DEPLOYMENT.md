@@ -58,7 +58,7 @@ Làm theo đúng thứ tự:
    | `DATABASE_URL` | chuỗi Transaction pooler (cổng 6543) |
    | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | ở bước 1 |
    | `GOOGLE_API_KEY` | ở bước 2 |
-   | `OPENROUTER_API_KEY` | khoá của openrouter.ai, dùng khi Gemini lỗi (không bắt buộc) |
+   | `OPENROUTER_API_KEY` | khoá của openrouter.ai, dùng khi Gemini lỗi hoặc chậm (không bắt buộc) |
    | `GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CLIENT_ID` | OAuth Client ID (cùng một giá trị) |
    | `JWT_SECRET` | chuỗi ngẫu nhiên từ 32 ký tự |
    | `VITE_MAPBOX_TOKEN` | token công khai của Mapbox, giới hạn theo địa chỉ web; thiếu thì không hiện bản đồ |

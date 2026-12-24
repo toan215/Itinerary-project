@@ -23,22 +23,24 @@ def _error(kind, code):
 @pytest.fixture(autouse=True)
 def chain(monkeypatch):
     monkeypatch.setattr(settings, "gemini_fallback_models", "second")
-    monkeypatch.setattr(settings, "llm_timeout_seconds", 0.05)
-    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 5.0)
-    monkeypatch.setattr(settings, "openrouter_reserve_seconds", 0.0)
+    monkeypatch.setattr(settings, "llm_hedge_seconds", 0.05)
+    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 1.0)
     monkeypatch.setattr(settings, "openrouter_api_key", None)
     monkeypatch.setattr(settings, "openrouter_models", "a/one:free, b/two:free")
 
 
-def _gemini(monkeypatch, **outcomes):
-    """`outcomes` says per model: a reply, an exception, or "hang"."""
-    called = []
+def _gemini(monkeypatch, log=None, **outcomes):
+    """`outcomes` says per model: a reply, an exception, "hang", or (seconds, reply)."""
+    called = [] if log is None else log
 
     async def generate_content(model, contents, config=None):
         called.append(model)
         outcome = outcomes[model]
         if outcome == "hang":
             await asyncio.sleep(5)
+        if isinstance(outcome, tuple):
+            await asyncio.sleep(outcome[0])
+            outcome = outcome[1]
         if isinstance(outcome, Exception):
             raise outcome
         return SimpleNamespace(text=outcome)
@@ -48,13 +50,18 @@ def _gemini(monkeypatch, **outcomes):
     return called
 
 
-def _openrouter(monkeypatch, status=200, body=None, delay=0.0):
+def _openrouter(monkeypatch, status=200, body=None, delay=0.0, replies=None, log=None):
+    """`replies` gives the content each model answers with."""
     sent = []
 
     async def answer(request):
         sent.append(request)
+        model = json.loads(request.content)["model"]
+        if log is not None:
+            log.append(model)
         await asyncio.sleep(delay)
-        return httpx.Response(status, json=body or {"choices": [{"message": {"content": "từ OR"}}]})
+        content = (replies or {}).get(model, "từ OR")
+        return httpx.Response(status, json=body or {"model": model, "choices": [{"message": {"content": content}}]})
 
     real = httpx.AsyncClient
     monkeypatch.setattr(settings, "openrouter_api_key", "test-key")
@@ -70,13 +77,58 @@ def _ask(**kwargs):
     return asyncio.run(gemini_client.GeminiClient("first").generate("chào", **kwargs))
 
 
-@pytest.mark.parametrize(
-    "failure", [_error(ServerError, 503), _error(ClientError, 429), _error(ClientError, 404), "hang"]
-)
-def test_the_next_gemini_model_takes_over(monkeypatch, failure):
+@pytest.mark.parametrize("failure", [_error(ServerError, 503), _error(ClientError, 429), _error(ClientError, 404)])
+def test_a_failed_model_is_replaced_at_once(monkeypatch, failure):
+    monkeypatch.setattr(settings, "llm_hedge_seconds", 10.0)
     called = _gemini(monkeypatch, first=failure, second="ok")
+    started = time.monotonic()
     assert _ask() == "ok"
     assert called == ["first", "second"]
+    assert time.monotonic() - started < 0.5
+
+
+def test_a_slow_model_gets_company_and_the_first_answer_wins(monkeypatch):
+    called = _gemini(monkeypatch, first="hang", second="ok")
+    started = time.monotonic()
+    assert _ask() == "ok"
+    assert called == ["first", "second"]
+    assert time.monotonic() - started < 0.5
+
+
+def test_a_slow_model_is_not_dropped_when_the_next_one_starts(monkeypatch):
+    called = _gemini(monkeypatch, first=(0.15, "chậm"), second="hang")
+    assert _ask() == "chậm"
+    assert called == ["first", "second"]
+
+
+def test_openrouter_joins_before_the_last_gemini_model(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_fallback_models", "second,third")
+    log = []
+    _gemini(monkeypatch, log=log, first="hang", second="hang", third="hang")
+    _openrouter(monkeypatch, delay=5, log=log)
+    with pytest.raises(ServerError):
+        _ask()
+    assert log == ["first", "second", "a/one:free", "third", "b/two:free"]
+
+
+def test_openrouter_is_asked_one_model_at_a_time_with_the_same_prompt(monkeypatch):
+    _gemini(monkeypatch, first=_error(ServerError, 503), second=_error(ServerError, 503))
+    sent = _openrouter(monkeypatch)
+    assert _ask(system_instruction="ngắn gọn", temperature=0.2) == "từ OR"
+    body = json.loads(sent[0].content)
+    assert body["model"] == "a/one:free"
+    assert body["temperature"] == 0.2
+    assert body["messages"] == [
+        {"role": "system", "content": "ngắn gọn"},
+        {"role": "user", "content": "chào"},
+    ]
+    assert sent[0].headers["authorization"] == "Bearer test-key"
+
+
+def test_a_rejected_answer_moves_on_to_the_next_model(monkeypatch):
+    _gemini(monkeypatch, first=_error(ServerError, 503), second=_error(ServerError, 503))
+    _openrouter(monkeypatch, replies={"a/one:free": "view강남", "b/two:free": "Chào bạn"})
+    assert _ask() == "Chào bạn"
 
 
 def test_a_bad_key_is_reported_at_once(monkeypatch):
@@ -85,20 +137,6 @@ def test_a_bad_key_is_reported_at_once(monkeypatch):
     with pytest.raises(ClientError):
         _ask()
     assert called == ["first"] and not sent
-
-
-def test_openrouter_answers_when_every_gemini_model_fails(monkeypatch):
-    _gemini(monkeypatch, first=_error(ServerError, 503), second="hang")
-    sent = _openrouter(monkeypatch)
-    assert _ask(system_instruction="ngắn gọn", temperature=0.2) == "từ OR"
-    body = json.loads(sent[0].content)
-    assert body["models"] == ["a/one:free", "b/two:free"]
-    assert body["temperature"] == 0.2
-    assert body["messages"] == [
-        {"role": "system", "content": "ngắn gọn"},
-        {"role": "user", "content": "chào"},
-    ]
-    assert sent[0].headers["authorization"] == "Bearer test-key"
 
 
 @pytest.mark.parametrize("status,body", [(429, {"error": {"message": "slow down"}}), (200, {"error": {}})])
@@ -117,30 +155,21 @@ def test_without_an_openrouter_key_the_gemini_error_is_raised(monkeypatch):
 
 def test_silence_from_every_model_is_reported_as_the_provider_being_down(monkeypatch):
     """main.py turns APIError into a 502; a bare TimeoutError became a 500."""
+    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.3)
     _gemini(monkeypatch, first="hang", second="hang")
     with pytest.raises(ServerError) as error:
         _ask()
     assert error.value.code == 503
 
 
-def test_the_whole_chain_stops_at_the_total_time_limit(monkeypatch):
+def test_the_total_time_limit_stops_new_models_from_starting(monkeypatch):
     monkeypatch.setattr(settings, "gemini_fallback_models", "second,third")
-    monkeypatch.setattr(settings, "llm_timeout_seconds", 0.2)
+    monkeypatch.setattr(settings, "llm_hedge_seconds", 0.2)
     monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.3)
     called = _gemini(monkeypatch, first="hang", second="hang", third="ok")
     with pytest.raises(ServerError):
         _ask()
     assert called == ["first", "second"]
-
-
-def test_time_is_kept_back_for_openrouter(monkeypatch):
-    monkeypatch.setattr(settings, "llm_timeout_seconds", 5.0)
-    monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.6)
-    monkeypatch.setattr(settings, "openrouter_reserve_seconds", 0.5)
-    called = _gemini(monkeypatch, first="hang", second="ok")
-    _openrouter(monkeypatch)
-    assert _ask() == "từ OR"
-    assert called == ["first"]
 
 
 def test_a_trickling_openrouter_is_cut_off(monkeypatch):
@@ -156,7 +185,7 @@ def test_a_trickling_openrouter_is_cut_off(monkeypatch):
 
 def test_one_request_shares_one_time_limit(monkeypatch):
     """ReAct calls the model several times for one question."""
-    monkeypatch.setattr(settings, "llm_timeout_seconds", 0.2)
+    monkeypatch.setattr(settings, "llm_hedge_seconds", 0.2)
     monkeypatch.setattr(settings, "llm_total_timeout_seconds", 0.3)
     called = _gemini(monkeypatch, first="hang", second="hang")
 
@@ -219,12 +248,12 @@ def test_the_reason_openrouter_gave_is_logged(monkeypatch, caplog, status):
     assert "test-key" not in caplog.text
 
 
-def test_every_gemini_model_gets_a_turn_within_the_limit():
+def test_every_model_gets_a_turn_within_the_limit():
     fields = type(settings).model_fields
-    chain = 1 + len(fields["gemini_fallback_models"].default.split(","))
-    left = fields["llm_total_timeout_seconds"].default - fields["openrouter_reserve_seconds"].default
-    assert fields["llm_timeout_seconds"].default == 10
-    assert chain * fields["llm_timeout_seconds"].default <= left
+    models = 1 + len(fields["gemini_fallback_models"].default.split(","))
+    models += len(fields["openrouter_models"].default.split(","))
+    assert fields["llm_hedge_seconds"].default == 4
+    assert models * fields["llm_hedge_seconds"].default < fields["llm_total_timeout_seconds"].default
 
 
 def _reply(monkeypatch, content, prompt="chào"):

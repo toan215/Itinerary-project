@@ -6,6 +6,7 @@ import logging
 import re
 import time
 from contextvars import ContextVar
+from types import SimpleNamespace
 
 import httpx
 from google import genai
@@ -36,32 +37,90 @@ def _end_of_budget() -> float:
     return time.monotonic() + settings.llm_total_timeout_seconds if deadline is None else deadline
 
 
-async def generate_content(model: str, contents, config: dict | None = None, reserve: float = 0.0):
-    """Ask `model`, then each fallback model, until one answers or the time is up."""
-    end = _end_of_budget() - reserve
-    fallbacks = [name.strip() for name in settings.gemini_fallback_models.split(",") if name.strip()]
+def _names(value: str) -> list[str]:
+    return [name.strip() for name in value.split(",") if name.strip()]
+
+
+def _gemini_attempts(model: str, contents, config: dict | None) -> list[tuple]:
+    def call(name):
+        return lambda: client.aio.models.generate_content(model=name, contents=contents, config=config)
+
+    models = dict.fromkeys([model, *_names(settings.gemini_fallback_models)])
+    return [("Gemini", name, call(name)) for name in models]
+
+
+def _openrouter_attempts(prompt: str, temperature: float, system_instruction: str | None) -> list[tuple]:
+    def call(name):
+        async def answer():
+            text = await openrouter_client.generate(name, prompt, temperature, system_instruction)
+            return SimpleNamespace(text=text)
+
+        return answer
+
+    return [("OpenRouter", name, call(name)) for name in _names(settings.openrouter_models)]
+
+
+def _may_try_next(provider: str, exc: Exception) -> bool:
+    if isinstance(exc, APIError):
+        return exc.code in _TRY_NEXT or exc.code >= 500
+    if isinstance(exc, (TimeoutError, httpx.HTTPError)):
+        return True
+    return provider == "OpenRouter" and isinstance(exc, (KeyError, IndexError, TypeError, ValueError))
+
+
+async def _first_answer(attempts: list[tuple]):
+    """Start the next model when one fails or is slow; the first answer wins.
+
+    A slow model keeps running, so its answer still counts if it comes first.
+    """
+    end = _end_of_budget()
+    waiting = list(attempts)
+    running: dict[asyncio.Task, tuple[str, str]] = {}
+    next_start = time.monotonic()
+    gemini_error: APIError | None = None
     last_error: Exception | None = None
-    for name in dict.fromkeys([model, *fallbacks]):
-        left = end - time.monotonic()
-        if left <= 0.05:  # no answer fits, and the clock is only good to ~16 ms
-            break
-        try:
-            return await asyncio.wait_for(
-                client.aio.models.generate_content(model=name, contents=contents, config=config),
-                timeout=min(settings.llm_timeout_seconds, left),
-            )
-        except APIError as exc:
-            if exc.code not in _TRY_NEXT and exc.code < 500:
-                raise
-            last_error = exc
-        except (TimeoutError, httpx.TransportError) as exc:
-            last_error = exc
-        logger.warning("Gemini model %s did not answer: %r", name, last_error)
-    if isinstance(last_error, APIError):
-        raise last_error
+    try:
+        # The clock is only good to ~16 ms, and no answer fits in that anyway
+        while (now := time.monotonic()) < end - 0.05:
+            if waiting and (now >= next_start or not running):
+                provider, name, call = waiting.pop(0)
+                running[asyncio.create_task(call())] = (provider, name)
+                next_start = now + settings.llm_hedge_seconds
+            if not running:
+                break
+            until = min(next_start, end) if waiting else end
+            done, _ = await asyncio.wait(running, timeout=max(until - now, 0), return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                provider, name = running.pop(task)
+                try:
+                    result = task.result()
+                except Exception as exc:
+                    if not _may_try_next(provider, exc):
+                        raise
+                    logger.warning("%s model %s did not answer: %r", provider, name, exc)
+                    last_error = exc
+                    if provider == "Gemini" and isinstance(exc, APIError):
+                        gemini_error = exc
+                    next_start = time.monotonic()
+                else:
+                    logger.info("%s model %s answered first", provider, name)
+                    return result
+        for provider, name in running.values():
+            logger.warning("%s model %s did not answer in time", provider, name)
+    finally:
+        for task in running:
+            task.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
+    if gemini_error:
+        raise gemini_error
     # Silence is an outage too: callers and main.py only know APIError
-    message = f"No Gemini model answered: {last_error!r}"
+    message = f"No model answered: {last_error!r}"
     raise ServerError(503, {"error": {"code": 503, "message": message, "status": "UNAVAILABLE"}}) from last_error
+
+
+async def generate_content(model: str, contents, config: dict | None = None):
+    """Ask `model` and, when it fails or is slow, the fallback models too."""
+    return await _first_answer(_gemini_attempts(model, contents, config))
 
 
 class GeminiClient:
@@ -116,22 +175,16 @@ class GeminiClient:
         if system_instruction:
             config["system_instruction"] = system_instruction
 
-        end = _end_of_budget()
-        reserve = settings.openrouter_reserve_seconds if settings.openrouter_api_key else 0.0
-        try:
-            response = await generate_content(self.model, prompt, config, reserve)
-        except (APIError, TimeoutError, httpx.TransportError) as exc:
-            if not settings.openrouter_api_key or (isinstance(exc, APIError) and exc.code in (400, 401, 403)):
-                raise
-            try:
-                # httpx only limits the gap between two reads; this limits the whole answer
-                return await asyncio.wait_for(
-                    openrouter_client.generate(prompt, temperature, system_instruction),
-                    timeout=max(end - time.monotonic(), 0),
-                )
-            except (TimeoutError, httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as fallback_error:
-                logger.warning("OpenRouter did not answer either: %r", fallback_error)
-                raise exc
+        attempts = _gemini_attempts(self.model, prompt, config)
+        if settings.openrouter_api_key:
+            # OpenRouter joins third, so a Gemini outage does not have to run out first
+            others = _openrouter_attempts(prompt, temperature, system_instruction)
+            gemini, attempts = attempts, attempts[:2]
+            for index, other in enumerate(others):
+                attempts.append(other)
+                attempts += gemini[index + 2 : index + 3]
+            attempts += gemini[len(others) + 2 :]
+        response = await _first_answer(attempts)
         return response.text
 
     async def parse_tool_calls(self, user_message: str, available_tools: list[dict]) -> dict:
