@@ -2,7 +2,7 @@
 
 from enum import Enum
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, Query, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agent.mmca_agent import MMCAAgent
@@ -13,6 +13,7 @@ from app.shared.db.session import get_db
 from app.core.config import settings
 from app.mcp.tools import mcp_tools
 from app.shared.chat_history import chat_history
+from app.shared import ai_quota
 
 
 router = APIRouter()
@@ -322,6 +323,7 @@ Chat with the Multi-Modal Contextual Agent (MMCA).
 )
 async def chat(
     request: ChatRequest,
+    http_request: Request,
     current_user_id: str | None = Depends(get_optional_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ChatResponse:
@@ -344,6 +346,14 @@ async def chat(
         model = settings.default_gemini_model
     else:
         model = settings.default_megallm_model
+
+    # Out of quota: still search, but answer with the place list. The simple agent is
+    # used because ReAct needs a model even to decide what to search for.
+    if not await ai_quota.consume(db, ai_quota.subject_of(current_user_id, http_request)):
+        ai_quota.block_ai()
+        request.react_mode = False
+        request.provider = LLMProvider.GOOGLE
+        model = settings.default_gemini_model
 
     # Get session ID
     session_id = request.session_id or "default"
@@ -564,8 +574,10 @@ Uses image embeddings stored in Supabase pgvector.
 """,
 )
 async def search_by_image(
+    http_request: Request,
     image: UploadFile = File(..., description="Image file to search"),
     limit: int = Query(10, ge=1, le=50, description="Maximum results"),
+    current_user_id: str | None = Depends(get_optional_user_id),
     db: AsyncSession = Depends(get_db),
 ) -> ImageSearchResponse:
     """
@@ -573,6 +585,9 @@ async def search_by_image(
 
     Uses visual embeddings to find similar places.
     """
+    if not await ai_quota.consume(db, ai_quota.subject_of(current_user_id, http_request)):
+        raise HTTPException(status_code=429, detail=ai_quota.MESSAGE)
+
     try:
         # Read image bytes
         image_bytes = await image.read()

@@ -30,9 +30,9 @@ class Settings(BaseSettings):
     # Default model configs (can be overridden per request)
     default_gemini_model: str = "gemini-3.6-flash"
     # Tried in order when the model above fails or is slow (comma separated)
-    gemini_fallback_models: str = "gemini-3.8-flash,gemini-3.7-flash"
+    gemini_fallback_models: str = "gemini-3.8-flash"
     # A model with no answer after this long gets the next one started beside it
-    llm_hedge_seconds: float = 4.0
+    llm_hedge_seconds: float = 8.0
     # All models together, for one chat request
     llm_total_timeout_seconds: float = 45.0
 
@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     openrouter_models: str = (
         "z-ai/glm-5.3:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-26b-a4b-it:free"
     )
+    # AI answers per day (Vietnam time): for one caller, and for everyone together
+    ai_daily_limit_per_user: int = 5
+    ai_daily_limit_total: int = 30
+
     default_megallm_model: str = "deepseek-ai/deepseek-v3.1-terminus"
     embedding_model: str = "gemini-embedding-2"
     embedding_dimensions: int = 768

@@ -364,8 +364,8 @@ Chỉ chọn những place_id xuất hiện trong kết quả tìm kiếm ở tr
                 temperature=0.7,
                 system_instruction="Bạn là trợ lý du lịch thông minh cho Đà Nẵng. Trả lời format JSON.",
             )
-        except APIError:
-            listed = places_answer(_observed(state))
+        except APIError as exc:
+            listed = places_answer(_observed(state), exc)
             if listed is None:
                 raise
             return listed

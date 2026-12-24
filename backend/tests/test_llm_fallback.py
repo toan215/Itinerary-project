@@ -252,7 +252,7 @@ def test_every_model_gets_a_turn_within_the_limit():
     fields = type(settings).model_fields
     models = 1 + len(fields["gemini_fallback_models"].default.split(","))
     models += len(fields["openrouter_models"].default.split(","))
-    assert fields["llm_hedge_seconds"].default == 4
+    assert fields["llm_hedge_seconds"].default == 8
     assert models * fields["llm_hedge_seconds"].default < fields["llm_total_timeout_seconds"].default
 
 

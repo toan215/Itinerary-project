@@ -483,8 +483,8 @@ Nếu có lịch sử hội thoại, hãy cân nhắc ngữ cảnh trước đó
                 temperature=0.7,
                 system_instruction=SYSTEM_PROMPT,
             )
-        except APIError:
-            listed = places_answer([item for call in tool_results for item in call.result or []])
+        except APIError as exc:
+            listed = places_answer([item for call in tool_results for item in call.result or []], exc)
             if listed is None:
                 raise
             return listed[0]

@@ -143,6 +143,18 @@ create index if not exists place_sources_place_idx on public.place_sources (plac
 alter table public.place_sources enable row level security;
 revoke all on public.place_sources from anon, authenticated;
 
+-- How many AI answers each caller, and the whole app, used on a day
+create table if not exists public.ai_usage (
+    day     date not null,
+    subject text not null,
+    used    integer not null default 0,
+    primary key (day, subject)
+);
+
+-- Only the backend reads it; no policy means the web keys see nothing
+alter table public.ai_usage enable row level security;
+revoke all on public.ai_usage from anon, authenticated;
+
 -- Public bucket for user photos used by /upload/image
 do $$
 begin

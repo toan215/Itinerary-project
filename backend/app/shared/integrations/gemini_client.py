@@ -13,6 +13,7 @@ from google import genai
 from google.genai.errors import APIError, ServerError
 
 from app.core.config import settings
+from app.shared.ai_quota import AIQuotaExhausted, ai_blocked
 from app.shared.integrations import openrouter_client
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,8 @@ async def _first_answer(attempts: list[tuple]):
 
     A slow model keeps running, so its answer still counts if it comes first.
     """
+    if ai_blocked():
+        raise AIQuotaExhausted()
     end = _end_of_budget()
     waiting = list(attempts)
     running: dict[asyncio.Task, tuple[str, str]] = {}
