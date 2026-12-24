@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     # OpenRouter answers when no Gemini model does; off without a key
     openrouter_api_key: str | None = None
     openrouter_models: str = (
-        "google/gemma-4-31b-it:free,z-ai/glm-5.3:free,nvidia/nemotron-3-ultra-550b-a55b:free"
+        "z-ai/glm-5.3:free,nvidia/nemotron-3.5-lightning:free,google/gemma-4-26b-a4b-it:free"
     )
     default_megallm_model: str = "deepseek-ai/deepseek-v3.1-terminus"
     embedding_model: str = "gemini-embedding-2"

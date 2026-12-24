@@ -29,5 +29,5 @@ async def generate(prompt: str, temperature: float, system_instruction: str | No
         content = None
     if response.is_error or not content:
         # The status alone does not say why, so the body goes to the log with it
-        raise ValueError(f"OpenRouter answered {response.status_code}: {response.text[:500]}")
+        raise ValueError(f"OpenRouter answered {response.status_code}: {response.text[:1500]}")
     return content
